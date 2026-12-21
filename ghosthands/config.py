@@ -76,8 +76,22 @@ class Config:
     hands_backend  = os.environ.get("GH_HANDS", "pico")  # pico | dryrun | cliclick
     # Where the task runs. "mac" = this Mac's screen (screenfeed eyes + GH_HANDS hands).
     # "terminal-mac" = a terminal-mac guest VM: eyes and hands both go through its CLI.
+    # "tart" = a Tart guest VM over VNC (see below and docs/tart-vm.md).
     target         = os.environ.get("GH_TARGET", "mac")
     tmac_vm        = os.environ.get("GH_TMAC_VM", "default")
     tmac_bin       = os.environ.get("GH_TMAC_BIN")          # default: terminal-mac on PATH, then ~/.local/bin
     tmac_timeout   = int(os.environ.get("GH_TMAC_TIMEOUT", "20"))  # seconds per guest action
+    # "tart" (experimental) = a Tart macOS VM over VNC: eyes and hands share one RFB session, and
+    # navigation and the Jev element table go through guest SSH. bin/tart-vm-up writes the VM's
+    # current VNC endpoint (its port and password change on every tart start) to
+    # vnc_endpoint_file; it is read fresh on each connect, and GH_VNC_HOST/PORT/PASSWORD override.
+    vnc_endpoint_file = os.environ.get("GH_VNC_ENDPOINT_FILE",
+                                       os.path.expanduser("~/.config/ghosthands/tart-vnc-current.env"))
+    # Keysym sent for Command. Unset: Command chords raise, because Tart's VNC server turns
+    # Meta_L (0xFFE7) into Option. Set it (e.g. 0xFFEB, Super_L) once a keysym is verified.
+    vnc_cmd_keysym = os.environ.get("GH_VNC_CMD_KEYSYM")
+    tart_vm_up     = os.environ.get("GH_TART_VM_UP", os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "tart-vm-up"))
+    guest_ssh_user = os.environ.get("GH_GUEST_SSH_USER", "admin")
+    guest_ssh_host = os.environ.get("GH_GUEST_SSH_HOST", "192.168.64.3")  # Tart's first guest IP
     runs_dir       = os.environ.get("GH_RUNS_DIR", os.path.expanduser("~/gh-runs"))

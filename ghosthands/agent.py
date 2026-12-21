@@ -124,9 +124,16 @@ class Agent:
                 # Jev planner: the field is already located; focus it, clear it, then type.
                 frac = self._point(plan, frame, plan.get("target", ""), dims)
                 self.hands.move(frac[0], frac[1]); time.sleep(0.1)
-                self.hands.click(); time.sleep(0.15)
-                if plan.get("select_all"):
-                    self.hands.key("cmd+a"); time.sleep(0.08)
+                if plan.get("select_all") and getattr(self.hands, "no_cmd_modifiers", False):
+                    # Hands with no Command key (the tart target): a triple click selects the
+                    # field's contents instead of cmd+a.
+                    for _ in range(3):
+                        self.hands.click(); time.sleep(0.12)
+                    time.sleep(0.2)
+                else:
+                    self.hands.click(); time.sleep(0.15)
+                    if plan.get("select_all"):
+                        self.hands.key("cmd+a"); time.sleep(0.08)
             self.hands.type(plan.get("text", ""))
         elif a == "select":
             # Native <select>: open it, type the option (popup type-ahead), confirm with Return.

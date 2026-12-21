@@ -16,9 +16,12 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
+import tempfile
 import time
 
+from .config import Config
 from .dom_reader import SNAPSHOT_JS, Screen, SafariReaderError
 
 _GUEST_JS_PATH = "/tmp/gh_snapshot.js"
@@ -28,9 +31,7 @@ _js_present = False
 
 
 def _guest() -> str:
-    user = os.environ.get("GH_GUEST_SSH_USER", "admin")
-    host = os.environ.get("GH_GUEST_SSH_HOST", "192.168.64.3")
-    return "%s@%s" % (user, host)
+    return "%s@%s" % (Config.guest_ssh_user, Config.guest_ssh_host)
 
 
 def _ssh(*args: str, timeout: float = 30.0) -> str:
@@ -50,19 +51,36 @@ def _scp_to_guest(local: str, remote: str) -> None:
         raise SafariReaderError("guest scp failed: %s" % (p.stderr.strip() or p.stdout.strip()))
 
 
+def _stage(text: str, remote: str) -> None:
+    """Copy `text` to `remote` in the guest through a private host temp file."""
+    fd, local = tempfile.mkstemp(prefix="gh_guest_")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        _scp_to_guest(local, remote)
+    finally:
+        os.unlink(local)
+
+
 def _ensure_staged() -> None:
     """Stage the snapshot JS + driver AppleScript in the guest once per process."""
     global _js_present
     if _js_present:
         return
-    with open("/tmp/gh_snapshot.js", "w") as f:
-        f.write(SNAPSHOT_JS)
-    with open("/tmp/gh_do_js.scpt", "w") as f:
-        f.write("tell application \"Safari\" to do JavaScript "
-                "(read POSIX file \"%s\") in current tab of front window\n" % _GUEST_JS_PATH)
-    _scp_to_guest("/tmp/gh_snapshot.js", _GUEST_JS_PATH)
-    _scp_to_guest("/tmp/gh_do_js.scpt", _GUEST_DO_JS_SCPT)
+    _stage(SNAPSHOT_JS, _GUEST_JS_PATH)
+    _stage("tell application \"Safari\" to do JavaScript "
+           "(read POSIX file \"%s\") in current tab of front window\n" % _GUEST_JS_PATH,
+           _GUEST_DO_JS_SCPT)
     _js_present = True
+
+
+def open_url(url: str) -> None:
+    """Open `url` in the guest's Safari (launching it if needed) with `open -a Safari`.
+
+    This replaces typing into Spotlight and the address bar over VNC, which needs Command chords
+    that Tart's VNC server does not deliver. ssh joins its arguments into one remote shell
+    command, so the URL is shell-quoted; the remote shell sees it as a single argument."""
+    _ssh("open", "-a", "Safari", shlex.quote(url), timeout=20.0)
 
 
 class GuestSafariReader:
@@ -95,8 +113,6 @@ class GuestSafariReader:
 
     def navigate(self, url: str) -> None:
         lit = "\"" + url.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-        with open("/tmp/gh_nav.scpt", "w") as f:
-            f.write("tell application \"Safari\" to set URL of current tab of front window to "
-                    + lit + "\n")
-        _scp_to_guest("/tmp/gh_nav.scpt", _GUEST_NAV_SCPT)
+        _stage("tell application \"Safari\" to set URL of current tab of front window to "
+               + lit + "\n", _GUEST_NAV_SCPT)
         _ssh("osascript", _GUEST_NAV_SCPT, timeout=20.0)
