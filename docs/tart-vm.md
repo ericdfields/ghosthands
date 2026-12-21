@@ -1,148 +1,172 @@
-# Tart VM runbook — headless macOS automation backend
+# Tart VM runbook: the `--target tart` backend (experimental)
 
-Ghosthands drives an isolated macOS VM (Tart) with **zero host-screen
-interaction**. The VM runs headless under a launchd agent; Ghosthands talks
-to it over VNC (RFB 3.8). This doc covers start/stop, the launchd service,
-crash behavior, dynamic credentials, and the one-connection rule.
+ghosthands can drive an isolated macOS VM run by [Tart](https://tart.run) with **zero host-screen
+interaction**. The VM runs headless under a launchd agent; ghosthands talks to it over VNC
+(RFB 3.8) for the screen, the mouse and the keyboard, and over guest SSH for opening URLs and,
+on the Jev lane, for reading the guest Safari's element table. This doc covers setup,
+start/stop, the launchd agent, dynamic credentials, the one-connection rule and known quirks.
+
+> **Experimental.** Tart's VNC server (`--vnc-experimental`) has crashed the VM under connection
+> churn, and Command-key chords do not arrive as Command. The target is opt-in: nothing changes
+> unless you pass `--target tart` (or set `GH_TARGET=tart`).
 
 ## Quick start
 
 ```bash
-# Make sure the VM is up and the VNC endpoint is live. Writes the current
-# endpoint to ~/.config/ghosthands/tart-vnc-current.env (mode 0600).
-~/Development/ghosthands/bin/tart-vm-up
+# Make sure the VM is up and its VNC endpoint answers. Writes the endpoint to
+# ~/.config/ghosthands/tart-vnc-current.env (mode 0600) and a desktop screenshot next to it.
+bin/tart-vm-up
 
-# Then run ghosthands with the VNC backend (reads that file automatically):
-GH_HANDS=vnc python3 run.py --goal-file <task> --run-dir <dir>
+# Vision lane: screenshots over VNC, clicks and typing over VNC, URLs over guest SSH.
+python3 run.py --target tart --goal "Open TextEdit and type hello" --guide "..."
+
+# Jev lane: the element table comes from the guest's Safari over SSH.
+python3 run.py --target tart --planner jev --goal-file <task>
 ```
 
-`bin/tart-vm-up` never prints the password. It waits for the VM, parses the
-dynamic VNC URL from the launchd log, and verifies the endpoint with one
-complete RFB handshake (banner → auth → ServerInit).
+`bin/tart-vm-up` never prints the VNC password. It waits for the VM, finds the newest VNC URL in
+the agent's log, checks it with one complete RFB handshake (banner, auth, ServerInit) and records
+it. If `run.py` cannot connect (tart restarted and the endpoint moved), it runs
+`bin/tart-vm-up` again and retries, up to three attempts.
 
-## Architecture
+## Setup
 
-- **VM**: `mac-gui` (Tart, Apple Virtualization.framework). 50 GB disk,
-  guest user `admin` with passwordless sudo, auto-login enabled.
-- **Host**: Eric's Mac Studio. Tart installed at `~/Applications/tart.app`
-  (+ `/opt/homebrew/bin/tart` symlink), version 2.37.0.
-- **launchd agent**: `~/Library/LaunchAgents/com.brkd.tart.mac-gui.plist`
-  (label `com.brkd.tart.mac-gui`, `RunAtLoad`, `KeepAlive`,
-  `ThrottleInterval=30`). Launches:
-  `tart run mac-gui --vnc-experimental --no-graphics --no-audio`
-- **VNC**: Tart's experimental `_VZVNCServer` on 127.0.0.1 with an ephemeral
-  port and a generated password (both change on every tart restart).
-- **Log**: `~/Library/Logs/tart-mac-gui.log` — the VNC URL
-  (`vnc://:<password>@127.0.0.1:<port>`) is printed here per boot.
+- **VM**: a Tart macOS VM (default name `mac-gui`) with auto-login and a guest user (default
+  `admin`) reachable over SSH with key auth.
+- **launchd agent** on the host, `~/Library/LaunchAgents/com.ghosthands.tart.mac-gui.plist`:
+
+  ```xml
+  <?xml version="1.0" encoding="UTF-8"?>
+  <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+  <plist version="1.0"><dict>
+    <key>Label</key><string>com.ghosthands.tart.mac-gui</string>
+    <key>ProgramArguments</key><array>
+      <string>/opt/homebrew/bin/tart</string><string>run</string><string>mac-gui</string>
+      <string>--vnc-experimental</string><string>--no-graphics</string><string>--no-audio</string>
+    </array>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <key>ThrottleInterval</key><integer>30</integer>
+    <key>StandardOutPath</key><string>/Users/YOU/Library/Logs/tart-mac-gui.log</string>
+    <key>StandardErrorPath</key><string>/Users/YOU/Library/Logs/tart-mac-gui.log</string>
+  </dict></plist>
+  ```
+
+  An agent with another label works too: set `TART_VM_AGENT` to it.
+- **VNC**: Tart's experimental `_VZVNCServer` on 127.0.0.1 with an ephemeral port and a generated
+  password; both change on every tart start and are printed to the log as
+  `vnc://:<password>@127.0.0.1:<port>`.
+- **Guest SSH** (navigation and the Jev table): `GH_GUEST_SSH_USER` (default `admin`) at
+  `GH_GUEST_SSH_HOST` (default `192.168.64.3`, Tart's first guest address). The guest reaches the
+  host at `192.168.64.1`.
+- **Guest Safari** (Jev lane only): Develop > Allow JavaScript from Apple Events
+  (`defaults write com.apple.Safari AllowJavaScriptFromAppleEvents -bool true`).
+- **Guest scrolling**: traditional, not "natural", so positive amounts page down as on the other
+  targets.
 
 ## Start / stop / restart
 
 ```bash
-launchctl load    ~/Library/LaunchAgents/com.brkd.tart.mac-gui.plist  # start
-launchctl unload  ~/Library/LaunchAgents/com.brkd.tart.mac-gui.plist  # stop
-# restart = unload, then load. Tart reboots the VM; the VNC port/password change.
+launchctl load    ~/Library/LaunchAgents/com.ghosthands.tart.mac-gui.plist  # start
+launchctl unload  ~/Library/LaunchAgents/com.ghosthands.tart.mac-gui.plist  # stop
+# restart = unload, then load. Tart reboots the VM; the VNC port and password change.
 ```
 
-After any restart, run `bin/tart-vm-up` again to refresh
-`~/.config/ghosthands/tart-vnc-current.env`.
+After a restart, run `bin/tart-vm-up` again (or let `run.py` do it on a failed connect).
 
-Guest SSH (for setup, not automation): `ssh admin@192.168.64.3`
-(key auth; see `~/.config/ghosthands/guest-login.env`, mode 0600).
-The guest reaches this host at `192.168.64.1` (Tart gateway).
+## Settings
 
-## Dynamic credentials
+| Variable | Default | Purpose |
+|---|---|---|
+| `GH_TARGET` | `mac` | `tart` selects this backend (same as `--target tart`) |
+| `GH_VNC_ENDPOINT_FILE` | `~/.config/ghosthands/tart-vnc-current.env` | endpoint written by `bin/tart-vm-up`, read fresh on every connect |
+| `GH_VNC_HOST`, `GH_VNC_PORT`, `GH_VNC_PASSWORD` | from the file | override the file |
+| `GH_VNC_CMD_KEYSYM` | unset | keysym to send for Command (see quirks) |
+| `GH_TART_VM_UP` | `bin/tart-vm-up` in this repo | run to refresh the endpoint on a failed connect |
+| `GH_GUEST_SSH_USER`, `GH_GUEST_SSH_HOST` | `admin`, `192.168.64.3` | guest SSH for navigation and the Jev table |
+| `TART_VM`, `TART_VM_AGENT`, `TART_VM_LOG` | `mac-gui`, `com.ghosthands.tart.$TART_VM`, `~/Library/Logs/tart-$TART_VM.log` | used by `bin/tart-vm-up` |
 
-The experimental VNC password and port are generated fresh on every tart
-start. `bin/tart-vm-up` records the current values in
-`~/.config/ghosthands/tart-vnc-current.env`:
+The endpoint file looks like this:
 
 ```
+# Generated by bin/tart-vm-up. Do not commit.
+# TART_PID=<pid>             # which tart process these belong to
 VNC_HOST=127.0.0.1
 VNC_PORT=<ephemeral>
-VNC_PASSWORD=<generated>   # never printed, never committed
-VNC_TART_PID=<pid>         # which tart process these belong to
+VNC_PASSWORD=<generated>     # never printed, never committed
 ```
-
-`ghosthands/config.py` reads this file automatically; `GH_VNC_HOST`,
-`GH_VNC_PORT`, `GH_VNC_PASSWORD`, `GH_VNC_PASSWORD_FILE` env vars override it.
 
 ## The one-connection rule
 
-**Open one RFB connection per Ghosthands run and share it between hands,
-eyes, and navigation. Do not connect/disconnect per screenshot or action.**
+**Open one RFB connection per run and share it between hands, eyes and anything else. Do not
+connect and disconnect per screenshot or action.**
 
 Why: `_VZVNCServer` has crashed with `EXC_BREAKPOINT`/`SIGTRAP` in
-`-[_VZVirtualMachineAccessor addAccessorObserver:]` under VNC connection
-churn (crash logs `~/Library/Logs/DiagnosticReports/tart-*.ips`). A bare
-socket open that only reads the banner (no full handshake) also leaves a
-half-open session. Always complete the handshake (through `ServerInit`) or
-don't connect at all.
+`-[_VZVirtualMachineAccessor addAccessorObserver:]` under VNC connection churn (crash logs in
+`~/Library/Logs/DiagnosticReports/tart-*.ips`). A bare socket open that only reads the banner
+also leaves a half-open session. Always complete the handshake (through `ServerInit`) or don't
+connect at all.
 
-In code: `ghosthands.vnc.open_session()` returns one connected `RFBClient`;
-pass it as `rfb=` to `VNCHands`, `VNCEyes`, and `vnc_navigate`. `run.py`
-does this for every `GH_HANDS=vnc` run and closes the session in a
-`finally` block.
+In code: `ghosthands.vnc.make_tart()` opens one session and returns `(eyes, hands)` sharing it;
+`run.py` closes it in a `finally` block. `VNCEyes` without a session opens one on first use and
+keeps it until `close()`. The client also offers the pseudo-encodings the server requires
+(DesktopSize, LastRect, QEMU extended key) and never sends SetPixelFormat; the server traps or
+drops the connection otherwise.
 
 ## Guest auto-login
 
 `/etc/kcpassword` (root:wheel, 0600) + `autoLoginUser=admin` in
-`/Library/Preferences/com.apple.loginwindow.plist`. After a guest reboot,
-`/dev/console` becomes `admin` ~40 s after boot. Verified 2026-09-21.
+`/Library/Preferences/com.apple.loginwindow.plist`. After a guest reboot, `/dev/console` becomes
+`admin` about 40 s after boot.
 
 ## Guest desktop hygiene
 
-`bin/tart-vm-up` refreshes `~/.config/ghosthands/tart-desktop-check.png`
-(one screenshot, mode 0600) on every invocation. **Eyeball it before starting
-an automation run**: if a modal dialog, installer, or consent prompt is
-front-and-center, the run's clicks will land on it instead of the app.
+`bin/tart-vm-up` refreshes `~/.config/ghosthands/tart-desktop-check.png` (one screenshot, mode
+0600) on every run. **Look at it before starting an automation run**: if a modal dialog,
+installer or consent prompt is in front, the run's clicks land on it instead of the app.
 
-Rules of thumb:
-
-- Never install software that needs a system-extension, VPN-configuration,
-  MDM, or Accessibility consent approval in the guest during (or just before)
-  an automation window. Those approvals require genuine human input (see the
-  quirk below), and a stuck dialog blocks all VNC automation until dismissed.
-- Close installers, updaters, and "what's new" windows before a run.
-- If a dialog does get stuck, the recovery ladder is: (1) genuine human
-  dismissal via a VNC viewer (may fail — it traverses the same injection path
-  macOS ignores), (2) remove the offending software / its launchd agent over
-  guest SSH, then reboot the guest (a reboot loses in-guest app state, e.g. a
-  staged Safari checkout), (3) as a last resort, deny/uninstall and reboot.
+- Never install software that needs a system-extension, VPN-configuration, MDM or Accessibility
+  consent in the guest during (or just before) an automation window. Those approvals need genuine
+  human input (see the quirks), and a stuck dialog blocks all VNC automation until dismissed.
+- Close installers, updaters and "what's new" windows before a run.
+- If a dialog gets stuck: (1) dismiss it by hand in a VNC viewer (may fail, since it uses the same
+  input path macOS ignores), (2) remove the offending software or its launchd agent over guest
+  SSH, then reboot the guest (a reboot loses in-guest app state), (3) as a last resort, deny or
+  uninstall and reboot.
 
 ## Known quirks
 
-- **Modifier keys**: Tart's `_VZVNCServer` does not map X11 keysyms the way
-  macOS Screen Sharing does. `Meta_L` (0xFFE7) arrives as **Option**, not
-  Command. Plain typing and Shift work; Command-key chords via VNC are
-  unreliable. Prefer mouse clicks, or drive app launching over guest SSH
-  (`ssh admin@192.168.64.3 "open -a Safari <url>"`).
-- **Guest Screen Sharing (port 5900) is NOT a substitute**: connecting to it
-  logs the console user out (`/dev/console` flips `admin` → `root`).
-- **Resolution**: 1920×1080 once the desktop is up (1280×720 while booting).
-- **Scroll direction**: guest set to traditional (not "natural") so positive
-  scroll amounts page down, matching the other hands backends.
-- **Security consent dialogs ignore synthetic input**: macOS requires genuine
-  human input on TCC / system-extension / VPN-configuration consent dialogs.
-  VNC clicks, AppleScript keystrokes, RFB key events, and killing the owning
-  daemons (`neagent`, `nesessionmanager`) all fail to dismiss them.
-  (2026-09-21: installing Tailscale in the guest raised "Tailscale Would Like
-  to Add VPN Configurations" plus a network-extension approval stuck at
-  `[activated waiting for user]`; the dialog sat front-and-center blocking all
-  VNC automation, and the guest never joined the tailnet.) To reach the guest
-  over the tailnet, prefer a **subnet route advertised by the Studio**
-  (`tailscale up --advertise-routes=192.168.64.0/24` on the Studio + one route
-  approval in the Tailscale admin console) — zero guest changes, no consent
-  dialogs.
+- **Command key**: Tart's `_VZVNCServer` does not map X11 keysyms the way macOS Screen Sharing
+  does. `Meta_L` (0xFFE7) arrives as **Option**, so `cmd+a` would type `å`. `VNCHands` therefore
+  raises `VNCKeyError` for any Command chord (the agent logs it and the planner picks another
+  action), select-all is a triple click, and navigation uses `open -a Safari URL` over guest SSH
+  instead of Spotlight and the address bar. If you find a keysym the server does deliver as
+  Command (`Super_L`, 0xFFEB, is the first to try), set `GH_VNC_CMD_KEYSYM=0xFFEB` and the chords
+  go through.
+- **Guest Screen Sharing (port 5900) is not a substitute**: connecting to it logs the console user
+  out (`/dev/console` flips from `admin` to `root`).
+- **Resolution**: 1920x1080 once the desktop is up (1280x720 while booting). DesktopSize updates
+  are handled.
+- **Jev over SSH is slower**: each table read is an SSH round trip plus `osascript`, so the Jev
+  settle loop polls more slowly than on the host.
+- **Security consent dialogs ignore synthetic input**: macOS requires genuine human input on TCC,
+  system-extension and VPN-configuration consent dialogs. VNC clicks, AppleScript keystrokes, RFB
+  key events and killing the owning daemons (`neagent`, `nesessionmanager`) all fail to dismiss
+  them. To reach the guest over a tailnet, advertise a subnet route from the host
+  (`tailscale up --advertise-routes=192.168.64.0/24`) rather than installing Tailscale in the
+  guest.
 
 ## Files
 
 | Path | Purpose |
 |---|---|
-| `~/Library/LaunchAgents/com.brkd.tart.mac-gui.plist` | launchd agent |
-| `~/Library/Logs/tart-mac-gui.log` | tart stdout; VNC URL per boot |
+| `~/Library/LaunchAgents/<agent>.plist` | launchd agent |
+| `~/Library/Logs/tart-<vm>.log` | tart stdout; VNC URL per boot |
 | `~/.config/ghosthands/tart-vnc-current.env` | current VNC endpoint (0600) |
-| `~/.config/ghosthands/guest-login.env` | guest `admin` credential (0600) |
-| `~/Development/ghosthands/bin/tart-vm-up` | bring-up helper |
-| `~/.config/ghosthands/tart-desktop-check.png` | latest guest desktop screenshot, refreshed by `bin/tart-vm-up` (0600) |
+| `~/.config/ghosthands/tart-desktop-check.png` | latest guest desktop screenshot (0600) |
+| `bin/tart-vm-up` | bring-up and endpoint refresh |
+| `ghosthands/vnc.py`, `ghosthands/_des.py` | RFB client, VNC hands and eyes, DES for VNC auth |
+| `ghosthands/guest_reader.py` | guest SSH: `open_url`, and the Safari element table for Jev |
+| `tests/test_vnc.py` | offline tests against a fake RFB server |
 
-No credential values are ever printed, logged, or committed.
+No credential values are ever printed, logged or committed.

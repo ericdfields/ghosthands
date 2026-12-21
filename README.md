@@ -112,6 +112,7 @@ host pointer sat at the same position before and after. (The echoed public IP is
 |---|---|---|---|
 | `--target mac` (default) | `scripts/screenfeed.sh` | Pico USB-HID (or `--hands cliclick`) | the real Mac, real HID, apps that watch for synthetic input |
 | `--target terminal-mac` | `terminal-mac action NAME screenshot` | `terminal-mac action NAME click/type/key/scroll` | an agent's own Mac, sandboxed from yours |
+| `--target tart` (experimental) | the VM's framebuffer over VNC | VNC pointer and keys; URLs over guest SSH | a headless [Tart](https://tart.run) VM; see below |
 
 ```bash
 # once: install terminal-mac and set up a guest (Setup Assistant, then grant the guest helper
@@ -135,6 +136,23 @@ available on this target; use the vision planner. Settings: `GH_TARGET`, `GH_TMA
 The guest is still a separate Mac with its own accounts: it does not have your signed-in sessions,
 and it stops at its login screen until someone signs in. Input there is synthetic (CGEvent inside
 the guest), so for sites that look for a real human device, use the HID target.
+
+### Experimental: a headless Tart VM over VNC
+
+`--target tart` drives a [Tart](https://tart.run) macOS VM that runs headless under launchd, over
+one VNC (RFB 3.8) connection per run: screenshots come from the VM's framebuffer, clicks and
+keystrokes go in as RFB events, and URLs open through guest SSH (`open -a Safari URL`). With
+`--planner jev` the element table is read from the guest's Safari over SSH, so the Jev lane works
+here too. It is opt-in and experimental: Tart's `--vnc-experimental` server has crashed the VM
+under connection churn, and Command chords do not arrive as Command (they fail loudly instead of
+typing a stray character). Setup, the launchd agent and the quirks are in
+[docs/tart-vm.md](docs/tart-vm.md).
+
+```bash
+bin/tart-vm-up                                   # start the VM, record its VNC endpoint
+python3 run.py --target tart --goal "Fill in and submit the sample order form" \
+               --guide "Use action navigate to https://httpbin.org/forms/post, then fill each field."
+```
 
 ## The Jev fast lane
 
@@ -328,7 +346,9 @@ ghosthands/        core library  (config, eyes, hands, brain, agent)
   jev.py           Jev fast lane: JevDecider (decisions endpoint), JevPlanner (drop-in brain)
   dom_reader.py    Safari element table with screen coordinates (no screenshot, no WebDriver)
   terminal_mac.py  terminal-mac target: eyes + hands inside a macOS guest VM
-run.py             CLI  (--planner vision|jev, --hands pico|dryrun|cliclick, --target mac|terminal-mac)
+  vnc.py           tart target (experimental): RFB client, VNC eyes + hands
+  guest_reader.py  tart target: guest SSH for URLs and the guest Safari's element table
+run.py             CLI  (--planner vision|jev, --hands pico|dryrun|cliclick, --target mac|terminal-mac|tart)
 tests/             offline unit tests  (python3 -m unittest discover tests)
 examples/          trace_square.py, streamon3_subscriptions.py, pizza_form.py
 scripts/           screenfeed.sh (the eyes) + firmware/ (the hands)

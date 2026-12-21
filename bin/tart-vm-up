@@ -1,38 +1,38 @@
 #!/bin/bash
-# tart-vm-up -- ensure the mac-gui Tart VM is running and refresh the
-# experimental-VNC connection info.
+# tart-vm-up -- make sure the Tart VM is running and record its current VNC endpoint for
+# ghosthands --target tart.
 #
-# The VM is owned by the launchd agent com.brkd.tart.mac-gui (KeepAlive) which
-# runs: tart run mac-gui --vnc-experimental --no-graphics --no-audio
+# The VM runs under a launchd agent (KeepAlive) that starts:
+#   tart run <vm> --vnc-experimental --no-graphics --no-audio
+# Each tart boot prints a fresh VNC endpoint (random port + password) to the agent's log. This
+# script waits for it, checks it with ONE complete RFB handshake (auth through ServerInit; never
+# a bare banner probe, which can destabilize _VZVNCServer), saves one desktop screenshot, and
+# writes the endpoint to ~/.config/ghosthands/tart-vnc-current.env (mode 0600).
 #
-# Each tart boot publishes a fresh VNC endpoint (random port + password) in the
-# agent log. This script waits for it, verifies it with ONE complete RFB
-# handshake (auth through ServerInit -- never a bare banner probe, which can
-# destabilize _VZVNCServer), and writes the connection info to
-# ~/.config/ghosthands/tart-vnc-current.env for the Ghosthands VNC backend.
+# Settings (environment):
+#   TART_VM          VM name                         (default: mac-gui)
+#   TART_VM_AGENT    launchd label                   (default: com.ghosthands.tart.$TART_VM)
+#   TART_VM_LOG      the agent's stdout log          (default: ~/Library/Logs/tart-$TART_VM.log)
 #
-# Crash note: _VZVNCServer has crashed (SIGTRAP in _VZVirtualMachineAccessor)
-# under VNC connection churn. Callers should use ONE persistent RFB connection
-# per run, not connect/disconnect per screenshot. If tart restarts, re-run this
-# script to refresh the (changed) endpoint.
-#
-# Idempotent: safe to run any time; reuses the current file when the tart PID
-# has not changed. Always refreshes ~/.config/ghosthands/tart-desktop-check.png
-# (one screenshot) so an operator can eyeball guest-desktop hygiene before a run.
+# Idempotent: reuses the current file while the tart PID is unchanged, and always refreshes
+# ~/.config/ghosthands/tart-desktop-check.png so an operator can check the guest desktop.
+# Never prints the VNC password.
 set -euo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VM="${TART_VM:-mac-gui}"
-AGENT="${TART_VM_AGENT:-com.brkd.tart.mac-gui}"
+AGENT="${TART_VM_AGENT:-com.ghosthands.tart.$VM}"
 PLIST="$HOME/Library/LaunchAgents/${AGENT}.plist"
-LOG="$HOME/Library/Logs/tart-mac-gui.log"
+LOG="${TART_VM_LOG:-$HOME/Library/Logs/tart-$VM.log}"
 CRED_DIR="$HOME/.config/ghosthands"
 CUR="$CRED_DIR/tart-vnc-current.env"
 SHOT="$CRED_DIR/tart-desktop-check.png"
 mkdir -p "$CRED_DIR"
+chmod 700 "$CRED_DIR"
 
 if [ ! -f "$PLIST" ]; then
-  echo "launchd agent not installed: $PLIST" >&2
+  echo "launchd agent not installed: $PLIST (see docs/tart-vm.md, or set TART_VM_AGENT)" >&2
   exit 1
 fi
 if ! launchctl list 2>/dev/null | grep -q "$AGENT"; then
@@ -52,8 +52,27 @@ done
 TPID=$(pgrep -f "tart run $VM" | head -1 || true)
 [ -n "$TPID" ] || { echo "tart process not found" >&2; exit 1; }
 
-# Resolve the VNC URL: reuse the current file when it belongs to this tart PID,
-# otherwise wait for a fresh endpoint in the launchd log.
+# verify URL: one complete RFB handshake plus one screenshot. The URL travels in the
+# environment, not argv, so the password never shows in `ps`.
+verify() {
+  GH_VERIFY_URL="$1" GH_VERIFY_SHOT="$SHOT" PYTHONPATH="$REPO" python3 - << "PYEOF"
+import os, sys, urllib.parse
+from ghosthands.vnc import RFBClient
+url = os.environ["GH_VERIFY_URL"]          # vnc://:PASSWORD@127.0.0.1:PORT
+pw = urllib.parse.unquote(url.split("vnc://:", 1)[1].rsplit("@", 1)[0])
+host, port = url.rsplit("@", 1)[1].rsplit(":", 1)
+try:
+    r = RFBClient(host, int(port), pw).connect()
+except Exception as e:
+    print(" RFB failed: %s" % e); sys.exit(1)
+try:
+    print(" RFB OK %dx%d" % (r.width, r.height))
+    r.save_screenshot(os.environ["GH_VERIFY_SHOT"])
+finally:
+    r.close()
+PYEOF
+}
+
 URL=""
 REUSED=0
 if [ -f "$CUR" ] && CUR_PID=$(grep -E "^# TART_PID=" "$CUR" | cut -d= -f2) && [ "$CUR_PID" = "$TPID" ]; then
@@ -61,51 +80,36 @@ if [ -f "$CUR" ] && CUR_PID=$(grep -E "^# TART_PID=" "$CUR" | cut -d= -f2) && [ 
   VNC_PORT=$(grep -E "^VNC_PORT=" "$CUR" | cut -d= -f2)
   VNC_PASSWORD=$(grep -E "^VNC_PASSWORD=" "$CUR" | cut -d= -f2-)
   URL="vnc://:${VNC_PASSWORD}@${VNC_HOST}:${VNC_PORT}"
-  echo "VNC endpoint unchanged (tart pid $TPID); reusing $CUR"
+  echo -n "VNC endpoint unchanged (tart pid $TPID); verifying"
+  verify "$URL" || { echo "RFB verification failed" >&2; exit 1; }
   REUSED=1
 else
-  echo -n "waiting for VNC endpoint in log"
+  # The log keeps earlier boots' URLs, so the newest one may still be stale right after a
+  # restart: verify each new candidate until one answers.
+  echo -n "waiting for a live VNC endpoint in $LOG"
+  TRIED=""
+  OK=0
   for _ in $(seq 1 60); do
-    URL=$(grep -oE "vnc://:[^@]+@127\.0\.0\.1:[0-9]+" "$LOG" 2>/dev/null | tail -1 || true)
-    if [ -n "$URL" ]; then echo " -- found"; break; fi
+    CAND=$(grep -oE "vnc://:[^@]+@127\.0\.0\.1:[0-9]+" "$LOG" 2>/dev/null | tail -1 || true)
+    if [ -n "$CAND" ] && [ "$CAND" != "$TRIED" ]; then
+      TRIED="$CAND"
+      if verify "$CAND"; then URL="$CAND"; OK=1; break; fi
+    fi
     echo -n "."; sleep 2
   done
-  [ -n "$URL" ] || { echo; echo "no VNC URL in $LOG" >&2; exit 1; }
-fi
-
-# Verify with one COMPLETE RFB handshake (auth + ServerInit), capture one
-# desktop screenshot for hygiene, then disconnect.
-# A bare banner read leaves a half-open handshake that has coincided with
-# _VZVNCServer crashes; always finish what we start.
-echo -n "verifying RFB endpoint"
-if ! PYTHONPATH="$HOME/Development/ghosthands" python3 - "$URL" "$SHOT" << "PYEOF"; then
-import sys, urllib.parse
-sys.path.insert(0, "/Users/ericbrookfield/Development/ghosthands")
-from ghosthands.vnc import RFBClient
-url, shot_path = sys.argv[1], sys.argv[2]
-# vnc://:PASSWORD@127.0.0.1:PORT (password may be URL-encoded)
-pw = urllib.parse.unquote(url.split("vnc://:")[1].split("@")[0])
-hostport = url.split("@")[1]
-host, port = hostport.rsplit(":", 1)
-r = RFBClient(host, int(port), pw).connect()
-print(" RFB OK %dx%d" % (r.width, r.height))
-r.save_screenshot(shot_path)
-print(" desktop screenshot saved")
-r.close()
-PYEOF
-  echo; echo "RFB verification failed" >&2
-  exit 1
+  [ "$OK" = "1" ] || { echo; echo "no live VNC endpoint in $LOG" >&2; exit 1; }
 fi
 chmod 600 "$SHOT"
-echo " -- verified (screenshot: $SHOT)"
+echo " -- verified (desktop screenshot: $SHOT)"
 
-umask 077
 if [ "$REUSED" = "1" ]; then
-  echo "VNC ready (reused endpoint, screenshot refreshed)"
+  echo "VNC ready (reused endpoint)"
   exit 0
 fi
+umask 077
 PORT=$(echo "$URL" | grep -oE ":[0-9]+$" | tr -d :)
-PW=$(echo "$URL" | sed -E 's|vnc://:([^@]+)@.*|\1|')
+PW=$(GH_VERIFY_URL="$URL" python3 -c 'import os, urllib.parse
+print(urllib.parse.unquote(os.environ["GH_VERIFY_URL"].split("vnc://:", 1)[1].rsplit("@", 1)[0]))')
 {
   echo "# Generated by bin/tart-vm-up. Do not commit."
   echo "# TART_PID=$TPID"
