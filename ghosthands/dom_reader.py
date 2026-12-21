@@ -48,6 +48,20 @@ SNAPSHOT_JS = r"""(() => {
     if (!n) { const im = el.querySelector('img[alt]'); if (im) n = txt(im.alt); }
     if (!n && el.tagName === 'INPUT' && /^(submit|button|image)$/i.test(el.type || '')) n = txt(el.value);
     if (!n) n = txt(el.innerText || el.textContent);
+    // Disambiguate generic "Add to Cart" buttons with the product name from
+    // the enclosing product card link (Picket theme: button.product-card__quick-add
+    // inside a.product-card__link whose text is "Name $price Add to Cart").
+    if (/^add to cart$/i.test(n)) {
+      // NB: start from parentElement -- the button itself matches [class*="product-card"]
+      const card = el.parentElement && (el.parentElement.closest('a.product-card__link') ||
+                                        el.parentElement.closest('[class*="product-card"]'));
+      if (card) {
+        let ct = txt(card.innerText).replace(/add to cart/gi, '').trim();
+        const m = ct.match(/^(.*?)\s*\$[\d,.]+/);
+        if (m) n = 'Add to Cart: ' + m[1].trim();
+        else if (ct) n = 'Add to Cart: ' + ct.slice(0, 40);
+      }
+    }
     return n.slice(0, 80);
   };
   const role = el => {
@@ -118,6 +132,24 @@ SNAPSHOT_JS = r"""(() => {
     if (!label || label.length > 120) continue;
     push(el, r, 'row');
   }
+  out.sort((a, b) => a.y - b.y || a.x - b.x);
+  out.length = Math.min(out.length, 80);
+  // Payment iframes (Stripe Elements / PaymentElement) are cross-origin: their
+  // inner fields are invisible to the DOM, but the iframe rect itself is a
+  // real click target. Clicking it focuses the first field (card number) and
+  // keystrokes go there, so expose each visible iframe as a frame element.
+  document.querySelectorAll('iframe').forEach(el => {
+    const r = vis(el);
+    if (!r || r.height > 620) return;
+    const label = txt(el.getAttribute('title')) || txt(el.getAttribute('name')) ||
+                  txt(el.getAttribute('id')) || txt(el.getAttribute('aria-label')) ||
+                  'payment frame';
+    if (seen.some(s => Math.abs(s[0] - r.top) < 2 && Math.abs(s[1] - r.left) < 2)) return;
+    seen.push([r.top, r.left]); taken.push(el);
+    out.push({label: label, role: 'frame', value: '',
+      x: Math.round(r.left), y: Math.round(r.top),
+      w: Math.round(r.width), h: Math.round(r.height)});
+  });
   out.sort((a, b) => a.y - b.y || a.x - b.x);
   out.length = Math.min(out.length, 80);
   return JSON.stringify({
@@ -212,6 +244,11 @@ class Element:
             # is driven as one keyboard sequence (click, type the option, Return), never clicked bare.
             return ["SELECT"]
         if self.role in ("textbox", "combobox", "searchbox"):
+            return ["TYPE_TEXT", "CLICK"]
+        if self.role == "frame":
+            # Cross-origin payment iframe (Stripe Elements): the inner fields are
+            # invisible, but clicking the frame focuses the first field and typing
+            # goes there (Stripe auto-advances between its fields).
             return ["TYPE_TEXT", "CLICK"]
         return ["CLICK"]
 

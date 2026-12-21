@@ -9,12 +9,16 @@ def safari_navigate(url):
         'tell application "Safari" to set URL of front document to "%s"' % url], check=False)
 
 class Agent:
-    def __init__(self, planner, grounder, hands, eyes=None, run_dir=None, browser_nav=True):
+    def __init__(self, planner, grounder, hands, eyes=None, run_dir=None,
+                 browser_nav=True, navigate_fn=None):
         self.planner = planner
         self.grounder = grounder
         self.hands = hands
         self.eyes = eyes or Eyes()
         self.browser_nav = browser_nav
+        # navigate_fn(url): how the "navigate" action opens a URL. Defaults to the
+        # host's Safari via osascript; the VNC backend passes vnc_navigate instead.
+        self.navigate_fn = navigate_fn or safari_navigate
         self.run_dir = run_dir or os.path.join(Config.runs_dir, "run")
         os.makedirs(self.run_dir, exist_ok=True)
         self.log_path = os.path.join(self.run_dir, "log.jsonl")
@@ -113,13 +117,21 @@ class Agent:
             if a == "double_click":
                 time.sleep(0.09); self.hands.click()
         elif a == "type":
-            if plan.get("point"):
+            if plan.get("point") and not plan.get("no_focus_click"):
                 # Jev planner: the field is already located; focus it, clear it, then type.
                 frac = self._point(plan, frame, plan.get("target", ""), dims)
                 self.hands.move(frac[0], frac[1]); time.sleep(0.1)
-                self.hands.click(); time.sleep(0.15)
-                if plan.get("select_all"):
-                    self.hands.key("cmd+a"); time.sleep(0.08)
+                if plan.get("select_all") and getattr(self.hands, "no_cmd_modifiers", False):
+                    # No Command key over VNC (Meta_L arrives as Option, so Cmd+A
+                    # would type a literal character): triple-click selects the
+                    # field's contents without modifiers.
+                    for _ in range(3):
+                        self.hands.click(); time.sleep(0.12)
+                    time.sleep(0.3)
+                else:
+                    self.hands.click(); time.sleep(0.15)
+                    if plan.get("select_all"):
+                        self.hands.key("cmd+a"); time.sleep(0.08)
             self.hands.type(plan.get("text", ""))
         elif a == "select":
             # Native <select>: open it, type the option (popup type-ahead), confirm with Return.
@@ -141,7 +153,7 @@ class Agent:
             self.hands.scroll(amt)
         elif a == "navigate":
             if self.browser_nav:
-                safari_navigate(plan.get("url", "")); time.sleep(2.2)
+                self.navigate_fn(plan.get("url", "")); time.sleep(2.2)
             else:
                 raise RuntimeError("navigate disabled")
         elif a == "wait":

@@ -1,0 +1,1575 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Ghosthands KVM</title>
+<style>
+  :root {
+    --bg-canvas: oklch(0.135 0.012 255);
+    --bg-surface: oklch(0.178 0.014 255);
+    --bg-elevated: oklch(0.222 0.016 255);
+    --bg-input: oklch(0.118 0.010 255);
+    --bg-stage: oklch(0.095 0.008 255);
+    --border-subtle: oklch(0.300 0.016 255 / 0.65);
+    --border-strong: oklch(0.420 0.022 255 / 0.85);
+    --text-primary: oklch(0.945 0.009 255);
+    --text-secondary: oklch(0.755 0.014 255);
+    --text-muted: oklch(0.565 0.014 255);
+    --accent: oklch(0.680 0.190 248);
+    --accent-hover: oklch(0.745 0.180 248);
+    --accent-soft: oklch(0.680 0.190 248 / 0.18);
+    --accent-ink: oklch(0.120 0.020 255);
+    --ok: oklch(0.730 0.170 152);
+    --ok-soft: oklch(0.730 0.170 152 / 0.16);
+    --warn: oklch(0.800 0.160 78);
+    --warn-soft: oklch(0.800 0.160 78 / 0.16);
+    --danger: oklch(0.640 0.220 25);
+    --danger-hover: oklch(0.700 0.210 25);
+    --danger-soft: oklch(0.640 0.220 25 / 0.18);
+    --danger-ink: oklch(0.970 0.010 25);
+    --shadow-panel: 0 18px 44px oklch(0.040 0.010 255 / 0.65);
+    --shadow-pop: 0 8px 24px oklch(0.040 0.010 255 / 0.50);
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --font-sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button, input, select {
+    font: inherit;
+    color: inherit;
+  }
+
+  [hidden] {
+    display: none !important;
+  }
+
+  /* Unlock view */
+  .unlock-wrap {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background:
+      radial-gradient(640px 420px at 50% 0%, oklch(0.240 0.050 250 / 0.40), transparent 70%),
+      var(--bg-canvas);
+  }
+
+  .unlock-card {
+    width: 100%;
+    max-width: 380px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    padding: 26px;
+    box-shadow: var(--shadow-panel);
+  }
+
+  .unlock-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+
+  .unlock-brand h1 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+
+  .unlock-sub {
+    margin: 0 0 18px;
+    color: var(--text-secondary);
+    font-size: 12.5px;
+  }
+
+  .field-label {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 550;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+    letter-spacing: 0.01em;
+  }
+
+  .text-input {
+    width: 100%;
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 9px 11px;
+    font-size: 13px;
+    color: var(--text-primary);
+    outline: none;
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+  }
+
+  .text-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+
+  .mono-input {
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+
+  .unlock-error {
+    margin-top: 10px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--danger-soft);
+    border: 1px solid oklch(0.640 0.220 25 / 0.45);
+    color: oklch(0.880 0.080 25);
+    font-size: 12px;
+  }
+
+  .unlock-note {
+    margin: 14px 0 0;
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-size: 12px;
+    font-weight: 550;
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+    transition: background-color 110ms ease, border-color 110ms ease, transform 70ms ease;
+  }
+
+  .btn:hover:not(:disabled) {
+    background: oklch(0.268 0.018 255);
+    border-color: var(--border-strong);
+  }
+
+  .btn:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    border-color: oklch(0.720 0.175 248);
+    color: var(--accent-ink);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: oklch(0.780 0.165 248);
+  }
+
+  .btn-ok {
+    background: var(--ok-soft);
+    border-color: oklch(0.730 0.170 152 / 0.50);
+    color: oklch(0.880 0.110 152);
+  }
+
+  .btn-ok:hover:not(:disabled) {
+    background: oklch(0.730 0.170 152 / 0.25);
+  }
+
+  .btn-kill {
+    background: var(--danger-soft);
+    border-color: oklch(0.640 0.220 25 / 0.55);
+    color: oklch(0.900 0.090 25);
+    font-weight: 650;
+  }
+
+  .btn-kill:hover:not(:disabled) {
+    background: oklch(0.640 0.220 25 / 0.30);
+    border-color: var(--danger);
+  }
+
+  .btn-kill.engaged {
+    background: var(--danger);
+    border-color: oklch(0.720 0.200 25);
+    color: var(--danger-ink);
+    box-shadow: 0 0 0 3px var(--danger-soft);
+  }
+
+  .btn-kill.engaged:hover:not(:disabled) {
+    background: var(--danger-hover);
+  }
+
+  .btn-ghost {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-secondary);
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--bg-elevated);
+    border-color: var(--border-subtle);
+    color: var(--text-primary);
+  }
+
+  .btn-full {
+    width: 100%;
+    padding: 9px 14px;
+    margin-top: 12px;
+  }
+
+  /* App shell */
+  .app {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+  }
+
+  .kill-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 16px;
+    background: oklch(0.320 0.140 25);
+    border-bottom: 1px solid var(--danger);
+    color: oklch(0.960 0.020 25);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 10px 14px;
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border-subtle);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 650;
+    font-size: 13.5px;
+    letter-spacing: -0.015em;
+    margin-right: 4px;
+  }
+
+  .status-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-input);
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pill strong {
+    color: var(--text-primary);
+    font-weight: 550;
+  }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .dot.ok {
+    background: var(--ok);
+    box-shadow: 0 0 8px oklch(0.730 0.170 152 / 0.65);
+  }
+
+  .dot.warn {
+    background: var(--warn);
+    box-shadow: 0 0 8px oklch(0.800 0.160 78 / 0.55);
+  }
+
+  .dot.danger {
+    background: var(--danger);
+    box-shadow: 0 0 8px oklch(0.640 0.220 25 / 0.65);
+  }
+
+  .pill.warn {
+    border-color: oklch(0.800 0.160 78 / 0.45);
+    background: var(--warn-soft);
+    color: oklch(0.900 0.090 78);
+  }
+
+  .pill.danger {
+    border-color: oklch(0.640 0.220 25 / 0.50);
+    background: var(--danger-soft);
+    color: oklch(0.910 0.080 25);
+  }
+
+  .pill.ok {
+    border-color: oklch(0.730 0.170 152 / 0.40);
+    background: var(--ok-soft);
+    color: oklch(0.900 0.080 152);
+  }
+
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+  }
+
+  /* Main layout */
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 14px 20px;
+    max-width: 1680px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  /* Stage toolbar */
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+  }
+
+  .toolbar-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .segmented {
+    display: inline-flex;
+    padding: 2px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    gap: 2px;
+  }
+
+  .segmented button {
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    padding: 4px 9px;
+    border-radius: 4px;
+    font-size: 11.5px;
+    font-weight: 550;
+    cursor: pointer;
+    transition: background-color 110ms ease, color 110ms ease;
+  }
+
+  .segmented button:hover {
+    color: var(--text-primary);
+  }
+
+  .segmented button.active {
+    background: var(--accent-soft);
+    color: oklch(0.860 0.120 248);
+  }
+
+  .select {
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 5px 8px;
+    font-size: 12px;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .coords-readout {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    padding: 3px 8px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    font-variant-numeric: tabular-nums;
+    min-width: 126px;
+    text-align: center;
+  }
+
+  /* Screen viewport */
+  .stage-shell {
+    position: relative;
+    background: var(--bg-stage);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    min-height: 280px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 8px;
+  }
+
+  .frame-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    max-width: 100%;
+    cursor: crosshair;
+    touch-action: manipulation;
+    user-select: none;
+  }
+
+  .frame-wrap.inspect-mode {
+    cursor: help;
+  }
+
+  #screen-img {
+    display: block;
+    max-width: 100%;
+    max-height: 68vh;
+    width: auto;
+    height: auto;
+    border-radius: 4px;
+    background: var(--bg-stage);
+  }
+
+  .reticle-x, .reticle-y {
+    position: absolute;
+    pointer-events: none;
+    background: oklch(0.750 0.170 248 / 0.42);
+    opacity: 0;
+    transition: opacity 90ms ease;
+  }
+
+  .reticle-x {
+    top: 0;
+    bottom: 0;
+    width: 1px;
+  }
+
+  .reticle-y {
+    left: 0;
+    right: 0;
+    height: 1px;
+  }
+
+  .frame-wrap:hover .reticle-x,
+  .frame-wrap:hover .reticle-y {
+    opacity: 1;
+  }
+
+  .click-marker {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    margin-left: -9px;
+    margin-top: -9px;
+    border-radius: 50%;
+    border: 2px solid oklch(0.800 0.180 248);
+    box-shadow: 0 0 0 2px oklch(0.100 0.010 255 / 0.85);
+    pointer-events: none;
+    opacity: 0;
+    transform: scale(0.75);
+    transition: opacity 160ms ease, transform 160ms ease;
+  }
+
+  .click-marker.visible {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .stage-overlay {
+    max-width: 520px;
+    text-align: center;
+    padding: 28px 22px;
+    background: oklch(0.165 0.015 255 / 0.94);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-pop);
+    margin: 24px auto;
+  }
+
+  .stage-overlay h2 {
+    margin: 0 0 8px;
+    font-size: 15px;
+    font-weight: 650;
+  }
+
+  .stage-overlay p {
+    margin: 0 0 8px;
+    color: var(--text-secondary);
+    font-size: 12.5px;
+  }
+
+  .stage-overlay code {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--bg-input);
+    color: oklch(0.880 0.110 78);
+  }
+
+  /* Controls dock */
+  .dock {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 10px;
+  }
+
+  .panel {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: 10px 12px;
+  }
+
+  .panel-title {
+    margin: 0 0 8px;
+    font-size: 11px;
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .key-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .key-btn {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    padding: 6px 10px;
+  }
+
+  .type-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .type-form .text-input {
+    flex: 1 1 190px;
+    padding: 7px 10px;
+  }
+
+  .check-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    user-select: none;
+    margin-top: 7px;
+  }
+
+  .check-label input {
+    accent-color: var(--accent);
+  }
+
+  .toast-bar {
+    min-height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    padding: 2px 4px;
+  }
+
+  .toast-bar.ok {
+    color: oklch(0.840 0.120 152);
+  }
+
+  .toast-bar.error {
+    color: oklch(0.830 0.130 25);
+  }
+
+  /* Drawers */
+  .drawers {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  details.drawer {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+
+  details.drawer summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 10px 12px;
+    font-weight: 600;
+    font-size: 12.5px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    user-select: none;
+  }
+
+  details.drawer summary::-webkit-details-marker {
+    display: none;
+  }
+
+  details.drawer summary:hover {
+    background: var(--bg-elevated);
+  }
+
+  .drawer-body {
+    border-top: 1px solid var(--border-subtle);
+    padding: 10px 12px;
+    max-height: 300px;
+    overflow: auto;
+  }
+
+  .drawer-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 8px;
+  }
+
+  table.data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  table.data-table th,
+  table.data-table td {
+    text-align: left;
+    padding: 5px 7px;
+    border-bottom: 1px solid oklch(0.280 0.015 255 / 0.55);
+    vertical-align: top;
+  }
+
+  table.data-table th {
+    color: var(--text-muted);
+    font-weight: 600;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  table.data-table td.mono {
+    font-family: var(--font-mono);
+    word-break: break-word;
+  }
+
+  .badge-ok {
+    color: oklch(0.840 0.130 152);
+    font-weight: 600;
+  }
+
+  .badge-fail {
+    color: oklch(0.810 0.150 25);
+    font-weight: 600;
+  }
+
+  .badge-alert {
+    color: oklch(0.860 0.140 78);
+    font-weight: 600;
+  }
+
+  .empty-state {
+    color: var(--text-muted);
+    font-size: 12px;
+    padding: 6px 0;
+  }
+
+  @media (max-width: 900px) {
+    .dock, .drawers {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    #screen-img {
+      max-height: 55vh;
+    }
+  }
+</style>
+</head>
+<body>
+
+<section id="unlock-view" class="unlock-wrap">
+  <form id="unlock-form" class="unlock-card" autocomplete="off">
+    <div class="unlock-brand">
+      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="2" y="3" width="20" height="14" rx="3" fill="oklch(0.240 0.040 250)" stroke="oklch(0.680 0.190 248)" stroke-width="1.6"/>
+        <path d="M8 21h8M12 17v4" stroke="oklch(0.680 0.190 248)" stroke-width="1.6" stroke-linecap="round"/>
+        <circle cx="12" cy="10" r="2.6" fill="oklch(0.730 0.170 152)"/>
+      </svg>
+      <h1>Ghosthands KVM</h1>
+    </div>
+    <p class="unlock-sub">Enter your bearer token to view the display and drive the Pico HID controller.</p>
+    <label class="field-label" for="token-input">Bearer token</label>
+    <input id="token-input" class="text-input mono-input" type="password" placeholder="gh_..." required>
+    <button type="submit" class="btn btn-primary btn-full">Unlock Console</button>
+    <div id="unlock-error" class="unlock-error" hidden></div>
+    <p class="unlock-note">Stored in <code>sessionStorage</code> only for this tab. Never placed in URLs.</p>
+  </form>
+</section>
+
+<div id="app-view" class="app" hidden>
+  <div id="kill-banner" class="kill-banner" role="alert" hidden>
+    <span id="kill-banner-text">KILL SWITCH ENGAGED — all Pico drive actions are locked.</span>
+    <button id="kill-banner-clear" type="button" class="btn">Clear Kill Switch</button>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="2" y="3" width="20" height="14" rx="3" fill="oklch(0.240 0.040 250)" stroke="oklch(0.680 0.190 248)" stroke-width="1.8"/>
+        <path d="M8 21h8M12 17v4" stroke="oklch(0.680 0.190 248)" stroke-width="1.8" stroke-linecap="round"/>
+        <circle cx="12" cy="10" r="2.5" fill="oklch(0.730 0.170 152)"/>
+      </svg>
+      <span>Ghosthands KVM</span>
+    </div>
+
+    <div class="status-strip">
+      <span id="pico-pill" class="pill" title="Raspberry Pi Pico USB HID status">
+        <span id="pico-dot" class="dot"></span>
+        <span>Pico</span>
+        <strong id="pico-text">—</strong>
+      </span>
+      <span id="eyes-pill" class="pill" title="GhosthandsEyes ScreenCaptureKit status">
+        <span id="eyes-dot" class="dot"></span>
+        <span>Eyes</span>
+        <strong id="eyes-text">—</strong>
+      </span>
+      <span id="lease-pill" class="pill" title="Active single-driver lease">
+        <span id="lease-dot" class="dot"></span>
+        <span>Lease</span>
+        <strong id="lease-text">free</strong>
+      </span>
+      <span id="latency-pill" class="pill" title="Last frame fetch latency">
+        <span>RTT</span>
+        <strong id="latency-text">—</strong>
+      </span>
+      <span id="kill-pill" class="pill" hidden>
+        <span class="dot danger"></span>
+        <strong>KILLED</strong>
+      </span>
+    </div>
+
+    <div class="topbar-actions">
+      <button id="kill-btn" type="button" class="btn btn-kill">Kill Switch</button>
+      <button id="signout-btn" type="button" class="btn btn-ghost">Sign out</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="toolbar">
+      <div class="toolbar-group">
+        <div id="mode-group" class="segmented" role="group" aria-label="Pointer click mode">
+          <button type="button" data-mode="left" class="active">Left</button>
+          <button type="button" data-mode="double">Double</button>
+          <button type="button" data-mode="right">Right</button>
+          <button type="button" data-mode="move">Move only</button>
+          <button type="button" data-mode="inspect">Inspect</button>
+        </div>
+        <span id="coords-readout" class="coords-readout">x — · y —</span>
+      </div>
+
+      <div class="toolbar-group">
+        <button id="lease-btn" type="button" class="btn btn-primary">Acquire Lease</button>
+        <select id="refresh-select" class="select" aria-label="Auto-refresh interval">
+          <option value="0">Refresh: Paused</option>
+          <option value="1000">Refresh: 1s</option>
+          <option value="2000" selected>Refresh: 2s</option>
+          <option value="5000">Refresh: 5s</option>
+        </select>
+        <button id="wake-btn" type="button" class="btn">Wake Display</button>
+        <button id="refresh-btn" type="button" class="btn">Refresh</button>
+      </div>
+    </section>
+
+    <section class="stage-shell">
+      <div id="frame-wrap" class="frame-wrap" hidden>
+        <img id="screen-img" alt="Mac Studio live display" draggable="false">
+        <div id="reticle-x" class="reticle-x"></div>
+        <div id="reticle-y" class="reticle-y"></div>
+        <div id="click-marker" class="click-marker"></div>
+      </div>
+
+      <div id="stage-overlay" class="stage-overlay">
+        <h2 id="overlay-title">Waiting for display frame…</h2>
+        <p id="overlay-body">Connecting to GhosthandsEyes capture helper.</p>
+        <button id="overlay-wake-btn" type="button" class="btn btn-primary" hidden>Wake Display</button>
+        <p id="overlay-hint" hidden>Grant one-time <strong>Screen Recording</strong> access to <code>GhosthandsEyes.app</code> in System Settings &rarr; Privacy &amp; Security &rarr; Screen &amp; System Audio Recording.</p>
+      </div>
+    </section>
+
+    <div id="toast-bar" class="toast-bar">
+      <span id="toast-text">Ready.</span>
+      <span id="frame-meta"></span>
+    </div>
+
+    <section class="dock">
+      <div class="panel">
+        <div class="panel-title">
+          <span>Quick Keys &amp; Scroll</span>
+        </div>
+        <div class="key-row">
+          <button type="button" class="btn key-btn" data-key="esc">Esc</button>
+          <button type="button" class="btn key-btn" data-key="enter">Return</button>
+          <button type="button" class="btn key-btn" data-key="tab">Tab</button>
+          <button type="button" class="btn key-btn" data-key="space">Space</button>
+          <button type="button" class="btn key-btn" data-key="cmd+space">⌘Space</button>
+          <button type="button" class="btn key-btn" data-key="cmd+w">⌘W</button>
+          <button type="button" class="btn key-btn" data-key="cmd+q">⌘Q</button>
+          <button type="button" class="btn key-btn" data-key="backspace">⌫</button>
+          <button type="button" class="btn key-btn" data-scroll="4">Scroll Up</button>
+          <button type="button" class="btn key-btn" data-scroll="-4">Scroll Down</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">
+          <span>Type Text (USB HID)</span>
+        </div>
+        <form id="type-form" class="type-form" autocomplete="off">
+          <input id="type-input" class="text-input" type="text" placeholder="Text to type into active window…">
+          <button id="type-send" type="submit" class="btn btn-primary">Send</button>
+        </form>
+        <label class="check-label">
+          <input id="sensitive-toggle" type="checkbox">
+          <span>Sensitive (redact audit log)</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="drawers">
+      <details id="windows-drawer" class="drawer">
+        <summary>
+          <span>Windows &amp; Alerts</span>
+          <span id="windows-count" class="pill">—</span>
+        </summary>
+        <div class="drawer-body">
+          <div class="drawer-actions">
+            <button id="windows-refresh" type="button" class="btn">Reload Windows</button>
+          </div>
+          <div id="windows-content" class="empty-state">Open drawer to inspect on-screen windows.</div>
+        </div>
+      </details>
+
+      <details id="audit-drawer" class="drawer">
+        <summary>
+          <span>Audit Log</span>
+          <span id="audit-count" class="pill">—</span>
+        </summary>
+        <div class="drawer-body">
+          <div class="drawer-actions">
+            <button id="audit-refresh" type="button" class="btn">Reload Audit</button>
+          </div>
+          <div id="audit-content" class="empty-state">Open drawer to inspect recent events.</div>
+        </div>
+      </details>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const TOKEN_KEY = "ghosthands_kvm_token";
+  let token = sessionStorage.getItem(TOKEN_KEY) || "";
+  let pointerMode = "left";
+  let refreshTimer = null;
+  let statusTimer = null;
+  let leaseHolder = null;
+  let killEngaged = false;
+  let currentBlobUrl = null;
+  let frameBusy = false;
+
+  const $ = (id) => document.getElementById(id);
+
+  const unlockView = $("unlock-view");
+  const unlockForm = $("unlock-form");
+  const tokenInput = $("token-input");
+  const unlockError = $("unlock-error");
+  const appView = $("app-view");
+
+  const killBanner = $("kill-banner");
+  const killBannerText = $("kill-banner-text");
+  const killBannerClear = $("kill-banner-clear");
+  const killBtn = $("kill-btn");
+  const killPill = $("kill-pill");
+  const signoutBtn = $("signout-btn");
+
+  const picoDot = $("pico-dot");
+  const picoText = $("pico-text");
+  const eyesDot = $("eyes-dot");
+  const eyesText = $("eyes-text");
+  const eyesPill = $("eyes-pill");
+  const leaseDot = $("lease-dot");
+  const leaseText = $("lease-text");
+  const leasePill = $("lease-pill");
+  const leaseBtn = $("lease-btn");
+  const latencyText = $("latency-text");
+
+  const refreshSelect = $("refresh-select");
+  const wakeBtn = $("wake-btn");
+  const overlayWakeBtn = $("overlay-wake-btn");
+  const refreshBtn = $("refresh-btn");
+  const coordsReadout = $("coords-readout");
+  const frameWrap = $("frame-wrap");
+  const screenImg = $("screen-img");
+  const reticleX = $("reticle-x");
+  const reticleY = $("reticle-y");
+  const clickMarker = $("click-marker");
+
+  const stageOverlay = $("stage-overlay");
+  const overlayTitle = $("overlay-title");
+  const overlayBody = $("overlay-body");
+  const overlayHint = $("overlay-hint");
+
+  const toastBar = $("toast-bar");
+  const toastText = $("toast-text");
+  const frameMeta = $("frame-meta");
+
+  const typeForm = $("type-form");
+  const typeInput = $("type-input");
+  const sensitiveToggle = $("sensitive-toggle");
+
+  const windowsDrawer = $("windows-drawer");
+  const windowsCount = $("windows-count");
+  const windowsContent = $("windows-content");
+  const windowsRefresh = $("windows-refresh");
+
+  const auditDrawer = $("audit-drawer");
+  const auditCount = $("audit-count");
+  const auditContent = $("audit-content");
+  const auditRefresh = $("audit-refresh");
+
+  function setToast(msg, kind = "") {
+    toastText.textContent = msg;
+    toastBar.className = kind ? `toast-bar ${kind}` : "toast-bar";
+  }
+
+  function showUnlock(errMsg = "") {
+    stopLoops();
+    appView.hidden = true;
+    unlockView.hidden = false;
+    if (errMsg) {
+      unlockError.textContent = errMsg;
+      unlockError.hidden = false;
+    } else {
+      unlockError.hidden = true;
+    }
+  }
+
+  function showApp() {
+    unlockView.hidden = true;
+    appView.hidden = false;
+    startLoops();
+  }
+
+  function authHeaders(extra = {}) {
+    return Object.assign({ Authorization: `Bearer ${token}` }, extra);
+  }
+
+  async function apiFetch(path, options = {}) {
+    const opts = Object.assign({}, options, {
+      headers: authHeaders(options.headers || {}),
+      cache: "no-store",
+    });
+    const res = await fetch(path, opts);
+    if (res.status === 401) {
+      sessionStorage.removeItem(TOKEN_KEY);
+      token = "";
+      showUnlock("Token rejected or expired. Enter a valid bearer token.");
+      throw new Error("Unauthorized");
+    }
+    return res;
+  }
+
+  async function fetchStatus() {
+    if (!token) return false;
+    try {
+      const res = await apiFetch("api/status");
+      const data = await res.json();
+      if (!res.ok) {
+        setToast(data.error || `Status error (${res.status})`, "error");
+        return false;
+      }
+      renderStatus(data);
+      return true;
+    } catch (err) {
+      if (err.message !== "Unauthorized") {
+        setToast(`Status unreachable: ${err.message}`, "error");
+      }
+      return false;
+    }
+  }
+
+  function renderStatus(data) {
+    const pico = data.pico || {};
+    if (pico.connected) {
+      picoDot.className = "dot ok";
+      picoText.textContent = pico.port ? pico.port.replace("/dev/", "") : "online";
+    } else {
+      picoDot.className = "dot danger";
+      picoText.textContent = "offline";
+    }
+
+    const eyes = data.eyes || {};
+    const displaysCount = typeof eyes.displays === "number" ? eyes.displays : (Array.isArray(data.displays) ? data.displays.length : null);
+    if (eyes.connected && eyes.screen_recording && displaysCount === 0) {
+      eyesDot.className = "dot warn";
+      eyesText.textContent = "asleep";
+      eyesPill.className = "pill warn";
+    } else if (eyes.connected && eyes.screen_recording) {
+      eyesDot.className = "dot ok";
+      eyesText.textContent = "live";
+      eyesPill.className = "pill ok";
+    } else if (eyes.connected && !eyes.screen_recording) {
+      eyesDot.className = "dot warn";
+      eyesText.textContent = "TCC needed";
+      eyesPill.className = "pill warn";
+    } else {
+      eyesDot.className = "dot danger";
+      eyesText.textContent = eyes.code === "no_permission" ? "TCC needed" : "offline";
+      eyesPill.className = "pill warn";
+    }
+
+    const lease = data.lease || {};
+    leaseHolder = lease.holder || null;
+    if (leaseHolder) {
+      const rem = Math.max(0, Math.round(lease.remaining_s || 0));
+      leaseDot.className = "dot ok";
+      leaseText.textContent = `${leaseHolder} · ${rem}s`;
+      leasePill.className = "pill ok";
+      leaseBtn.textContent = "Release Lease";
+      leaseBtn.className = "btn btn-ok";
+    } else {
+      leaseDot.className = "dot";
+      leaseText.textContent = "free";
+      leasePill.className = "pill";
+      leaseBtn.textContent = "Acquire Lease";
+      leaseBtn.className = "btn btn-primary";
+    }
+
+    const ks = data.kill_switch || {};
+    killEngaged = Boolean(ks.engaged);
+    killBanner.hidden = !killEngaged;
+    killPill.hidden = !killEngaged;
+    if (killEngaged) {
+      const reason = ks.reason ? ` (${ks.reason})` : "";
+      killBannerText.textContent = `KILL SWITCH ENGAGED${reason} — drive actions return 423 Locked.`;
+      killBtn.textContent = "Clear Kill Switch";
+      killBtn.classList.add("engaged");
+    } else {
+      killBtn.textContent = "Kill Switch";
+      killBtn.classList.remove("engaged");
+    }
+
+    if (typeof data.audit_count === "number") {
+      auditCount.textContent = String(data.audit_count);
+    }
+  }
+
+  async function fetchFrame() {
+    if (!token || frameBusy) return;
+    frameBusy = true;
+    const t0 = performance.now();
+    try {
+      const res = await apiFetch("api/frame?max_width=1600&format=jpeg&quality=0.78&display=0");
+      const rtt = Math.round(performance.now() - t0);
+      latencyText.textContent = `${rtt}ms`;
+      if (!res.ok) {
+        let info = {};
+        try { info = await res.json(); } catch (_) {}
+        frameWrap.hidden = true;
+        stageOverlay.hidden = false;
+        const code = info.code || "unavailable";
+        if (code === "no_permission") {
+          overlayTitle.textContent = "Screen Recording permission required";
+          overlayBody.textContent = info.error || "GhosthandsEyes.app does not yet have Screen Recording access.";
+          overlayWakeBtn.hidden = true;
+          overlayHint.hidden = false;
+        } else if (code === "no_display") {
+          overlayTitle.textContent = "Display is asleep";
+          overlayBody.textContent = "No active display framebuffer right now. Wake the display to resume live capture.";
+          overlayWakeBtn.hidden = false;
+          overlayHint.hidden = true;
+        } else {
+          overlayTitle.textContent = `Capture unavailable (${code})`;
+          overlayBody.textContent = info.error || "GhosthandsEyes helper is not responding.";
+          overlayWakeBtn.hidden = false;
+          overlayHint.hidden = false;
+        }
+        return;
+      }
+
+      const blob = await res.blob();
+      const nextUrl = URL.createObjectURL(blob);
+      screenImg.src = nextUrl;
+      if (currentBlobUrl) {
+        URL.revokeObjectURL(currentBlobUrl);
+      }
+      currentBlobUrl = nextUrl;
+
+      const dw = res.headers.get("X-Display-Width") || "?";
+      const dh = res.headers.get("X-Display-Height") || "?";
+      const fw = res.headers.get("X-Frame-Width") || "?";
+      const fh = res.headers.get("X-Frame-Height") || "?";
+      frameMeta.textContent = `${fw}×${fh} (display ${dw}×${dh})`;
+
+      stageOverlay.hidden = true;
+      frameWrap.hidden = false;
+    } catch (err) {
+      if (err.message !== "Unauthorized") {
+        setToast(`Frame error: ${err.message}`, "error");
+      }
+    } finally {
+      frameBusy = false;
+    }
+  }
+
+  function normalizedCoords(ev) {
+    const rect = screenImg.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+    const y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+    return { x, y, px: ev.clientX - rect.left, py: ev.clientY - rect.top };
+  }
+
+  function showMarker(x, y) {
+    clickMarker.style.left = `${(x * 100).toFixed(2)}%`;
+    clickMarker.style.top = `${(y * 100).toFixed(2)}%`;
+    clickMarker.classList.add("visible");
+  }
+
+  async function sendAction(payload, summary) {
+    try {
+      const res = await apiFetch("api/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setToast(`${summary} failed (${res.status}): ${data.error || data.code}`, "error");
+        fetchStatus();
+        return null;
+      }
+      setToast(`${summary} ok`, "ok");
+      if (data.lease) {
+        fetchStatus();
+      }
+      setTimeout(fetchFrame, 120);
+      if (auditDrawer.open) {
+        loadAudit();
+      }
+      return data;
+    } catch (err) {
+      if (err.message !== "Unauthorized") {
+        setToast(`${summary} error: ${err.message}`, "error");
+      }
+      return null;
+    }
+  }
+
+  async function toggleLease() {
+    const op = leaseHolder ? "release" : "acquire";
+    try {
+      const res = await apiFetch("api/lease", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ op, ttl_s: 120 }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setToast(`Lease ${op} rejected (${res.status}): ${data.error || "conflict"}`, "error");
+      } else {
+        setToast(`Lease ${op}d.`, "ok");
+      }
+      fetchStatus();
+    } catch (err) {
+      if (err.message !== "Unauthorized") {
+        setToast(`Lease error: ${err.message}`, "error");
+      }
+    }
+  }
+
+  async function setKillSwitch(engaged) {
+    const reason = engaged ? "manual web UI stop" : "manual web UI clear";
+    try {
+      const res = await apiFetch("api/kill", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ engaged, reason }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setToast(`Kill switch requires admin scope (${res.status}): ${data.error || ""}`, "error");
+        return;
+      }
+      setToast(engaged ? "Kill switch ENGAGED — buttons released." : "Kill switch cleared.", engaged ? "error" : "ok");
+      fetchStatus();
+      if (auditDrawer.open) {
+        loadAudit();
+      }
+    } catch (err) {
+      if (err.message !== "Unauthorized") {
+        setToast(`Kill switch error: ${err.message}`, "error");
+      }
+    }
+  }
+
+  async function loadWindows() {
+    try {
+      const res = await apiFetch("api/windows");
+      const data = await res.json();
+      if (!res.ok) {
+        windowsCount.textContent = "err";
+        windowsContent.textContent = data.error || `Unavailable (${res.status})`;
+        windowsContent.className = "empty-state";
+        return;
+      }
+      const list = data.windows || [];
+      windowsCount.textContent = String(list.length);
+      if (!list.length) {
+        windowsContent.textContent = "No on-screen windows returned.";
+        windowsContent.className = "empty-state";
+        return;
+      }
+      const table = document.createElement("table");
+      table.className = "data-table";
+      table.innerHTML = "<thead><tr><th>Owner</th><th>Title</th><th>Layer</th><th>Bounds</th></tr></thead>";
+      const tbody = document.createElement("tbody");
+      for (const w of list) {
+        const tr = document.createElement("tr");
+        const b = w.bounds || {};
+        const tdOwner = document.createElement("td");
+        tdOwner.textContent = w.owner || "—";
+        const tdTitle = document.createElement("td");
+        tdTitle.textContent = w.title || "—";
+        const tdLayer = document.createElement("td");
+        tdLayer.textContent = String(w.layer ?? 0);
+        if ((w.layer || 0) > 0) tdLayer.className = "badge-alert";
+        const tdBounds = document.createElement("td");
+        tdBounds.className = "mono";
+        tdBounds.textContent = `${Math.round(b.x || 0)},${Math.round(b.y || 0)} ${Math.round(b.w || 0)}×${Math.round(b.h || 0)}`;
+        tr.append(tdOwner, tdTitle, tdLayer, tdBounds);
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      windowsContent.className = "";
+      windowsContent.replaceChildren(table);
+    } catch (err) {
+      if (err.message !== "Unauthorized") {
+        windowsContent.textContent = err.message;
+      }
+    }
+  }
+
+  async function loadAudit() {
+    try {
+      const res = await apiFetch("api/audit?limit=50");
+      const data = await res.json();
+      if (!res.ok) {
+        auditContent.textContent = data.error || `Unavailable (${res.status})`;
+        return;
+      }
+      const events = data.events || [];
+      auditCount.textContent = String(events.length);
+      if (!events.length) {
+        auditContent.textContent = "No audit events recorded yet.";
+        auditContent.className = "empty-state";
+        return;
+      }
+      const table = document.createElement("table");
+      table.className = "data-table";
+      table.innerHTML = "<thead><tr><th>Time</th><th>Caller</th><th>Action</th><th>Payload</th><th>Status</th></tr></thead>";
+      const tbody = document.createElement("tbody");
+      for (const ev of events.slice().reverse()) {
+        const tr = document.createElement("tr");
+        const tsVal = ev.ts ? new Date(ev.ts * 1000).toLocaleTimeString() : "—";
+        const tdTime = document.createElement("td");
+        tdTime.className = "mono";
+        tdTime.textContent = tsVal;
+        const tdCaller = document.createElement("td");
+        tdCaller.textContent = ev.caller_id || ev.caller || "—";
+        const tdAction = document.createElement("td");
+        tdAction.className = "mono";
+        tdAction.textContent = ev.action || "—";
+        const tdPayload = document.createElement("td");
+        tdPayload.className = "mono";
+        tdPayload.textContent = JSON.stringify(ev.payload || {});
+        const tdOk = document.createElement("td");
+        tdOk.textContent = ev.ok ? "ok" : "fail";
+        tdOk.className = ev.ok ? "badge-ok" : "badge-fail";
+        tr.append(tdTime, tdCaller, tdAction, tdPayload, tdOk);
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      auditContent.className = "";
+      auditContent.replaceChildren(table);
+    } catch (err) {
+      if (err.message !== "Unauthorized") {
+        auditContent.textContent = err.message;
+      }
+    }
+  }
+
+  function scheduleRefresh() {
+    if (refreshTimer) {
+      clearInterval(refreshTimer);
+      refreshTimer = null;
+    }
+    const ms = Number(refreshSelect.value || "0");
+    if (ms > 0) {
+      refreshTimer = setInterval(fetchFrame, ms);
+    }
+  }
+
+  function startLoops() {
+    fetchStatus();
+    fetchFrame();
+    scheduleRefresh();
+    if (statusTimer) clearInterval(statusTimer);
+    statusTimer = setInterval(fetchStatus, 3000);
+  }
+
+  function stopLoops() {
+    if (refreshTimer) {
+      clearInterval(refreshTimer);
+      refreshTimer = null;
+    }
+    if (statusTimer) {
+      clearInterval(statusTimer);
+      statusTimer = null;
+    }
+  }
+
+  /* Event bindings */
+  unlockForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const candidate = tokenInput.value.trim();
+    if (!candidate) return;
+    token = candidate;
+    sessionStorage.setItem(TOKEN_KEY, token);
+    unlockError.hidden = true;
+    const ok = await fetchStatus();
+    if (ok) {
+      tokenInput.value = "";
+      showApp();
+    }
+  });
+
+  signoutBtn.addEventListener("click", () => {
+    sessionStorage.removeItem(TOKEN_KEY);
+    token = "";
+    if (currentBlobUrl) {
+      URL.revokeObjectURL(currentBlobUrl);
+      currentBlobUrl = null;
+    }
+    showUnlock();
+  });
+
+  async function wakeDisplay() {
+    wakeBtn.disabled = true;
+    overlayWakeBtn.disabled = true;
+    setToast("Waking display…");
+    try {
+      const res = await apiFetch("api/wake", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ duration_s: 15, wait_s: 4.0, pico_fallback: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setToast(`Wake failed (${res.status}): ${data.error || data.code}`, "error");
+        return;
+      }
+      if (data.woke) {
+        setToast(`Display awake via ${data.method} (${data.elapsed_s}s).`, "ok");
+      } else {
+        setToast(`Wake attempted (${data.method}) — still 0 displays.`, "error");
+      }
+      await fetchStatus();
+      await fetchFrame();
+      if (auditDrawer.open) loadAudit();
+    } catch (err) {
+      if (err.message !== "Unauthorized") {
+        setToast(`Wake error: ${err.message}`, "error");
+      }
+    } finally {
+      wakeBtn.disabled = false;
+      overlayWakeBtn.disabled = false;
+    }
+  }
+
+  killBtn.addEventListener("click", () => setKillSwitch(!killEngaged));
+  killBannerClear.addEventListener("click", () => setKillSwitch(false));
+  leaseBtn.addEventListener("click", toggleLease);
+  wakeBtn.addEventListener("click", wakeDisplay);
+  overlayWakeBtn.addEventListener("click", wakeDisplay);
+  refreshBtn.addEventListener("click", () => { fetchStatus(); fetchFrame(); });
+  refreshSelect.addEventListener("change", scheduleRefresh);
+
+  $("mode-group").addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-mode]");
+    if (!btn) return;
+    pointerMode = btn.dataset.mode;
+    for (const el of $("mode-group").querySelectorAll("button")) {
+      el.classList.toggle("active", el === btn);
+    }
+    frameWrap.classList.toggle("inspect-mode", pointerMode === "inspect");
+  });
+
+  frameWrap.addEventListener("mousemove", (ev) => {
+    const c = normalizedCoords(ev);
+    if (!c) return;
+    reticleX.style.left = `${(c.x * 100).toFixed(2)}%`;
+    reticleY.style.top = `${(c.y * 100).toFixed(2)}%`;
+    coordsReadout.textContent = `x ${c.x.toFixed(3)} · y ${c.y.toFixed(3)}`;
+  });
+
+  frameWrap.addEventListener("click", (ev) => {
+    const c = normalizedCoords(ev);
+    if (!c) return;
+    showMarker(c.x, c.y);
+    if (pointerMode === "inspect") {
+      setToast(`Inspect (${c.x.toFixed(4)}, ${c.y.toFixed(4)}) — no action sent.`);
+      return;
+    }
+    if (pointerMode === "move") {
+      sendAction({ action: "move", x: c.x, y: c.y }, `move(${c.x.toFixed(3)}, ${c.y.toFixed(3)})`);
+      return;
+    }
+    if (pointerMode === "double") {
+      sendAction({ action: "double_click", x: c.x, y: c.y }, `double_click(${c.x.toFixed(3)}, ${c.y.toFixed(3)})`);
+      return;
+    }
+    if (pointerMode === "right") {
+      sendAction({ action: "click", button: "right", x: c.x, y: c.y }, `right_click(${c.x.toFixed(3)}, ${c.y.toFixed(3)})`);
+      return;
+    }
+    sendAction({ action: "click", button: "left", x: c.x, y: c.y }, `click(${c.x.toFixed(3)}, ${c.y.toFixed(3)})`);
+  });
+
+  frameWrap.addEventListener("contextmenu", (ev) => {
+    ev.preventDefault();
+    const c = normalizedCoords(ev);
+    if (!c || pointerMode === "inspect") return;
+    showMarker(c.x, c.y);
+    sendAction({ action: "click", button: "right", x: c.x, y: c.y }, `right_click(${c.x.toFixed(3)}, ${c.y.toFixed(3)})`);
+  });
+
+  for (const btn of document.querySelectorAll("button[data-key]")) {
+    btn.addEventListener("click", () => {
+      const k = btn.dataset.key;
+      sendAction({ action: "key", keys: k }, `key(${k})`);
+    });
+  }
+
+  for (const btn of document.querySelectorAll("button[data-scroll]")) {
+    btn.addEventListener("click", () => {
+      const amount = Number(btn.dataset.scroll);
+      sendAction({ action: "scroll", amount }, `scroll(${amount})`);
+    });
+  }
+
+  typeForm.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const text = typeInput.value;
+    if (!text) return;
+    const sensitive = Boolean(sensitiveToggle.checked);
+    const label = sensitive ? `type([REDACTED len=${text.length}])` : `type(${text.length} chars)`;
+    const res = await sendAction({ action: "type", text, sensitive }, label);
+    if (res && res.ok) {
+      typeInput.value = "";
+    }
+  });
+
+  windowsDrawer.addEventListener("toggle", () => {
+    if (windowsDrawer.open) loadWindows();
+  });
+  windowsRefresh.addEventListener("click", loadWindows);
+
+  auditDrawer.addEventListener("toggle", () => {
+    if (auditDrawer.open) loadAudit();
+  });
+  auditRefresh.addEventListener("click", loadAudit);
+
+  /* Boot */
+  if (token) {
+    showApp();
+  } else {
+    showUnlock();
+  }
+})();
+</script>
+</body>
+</html>
