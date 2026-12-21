@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "observed": "2026-10-08",
+  "user_agents": {
+    "bot": "PicketResearchBot/1.0 (+https://sellwithpicket.com/cottage-food-laws/)",
+    "chrome": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36"
+  },
+  "read": [
+    {
+      "id": "md-statute",
+      "class": "control",
+      "url": "https://mgaleg.maryland.gov/mgawebsite/Laws/StatuteText?article=ghg&section=21-330.1&enactments=false",
+      "must_contain": ["A cottage food business is not required to be licensed by the Department if the owner of the cottage food business complies with this"],
+      "min_chars": 4000,
+      "gold_file": null,
+      "baseline": { "node_fetch_bot": "200 6923ch", "node_fetch_chrome": "200 6923ch" }
+    },
+    {
+      "id": "md-agency",
+      "class": "control",
+      "url": "https://health.maryland.gov/phpa/OEHFP/OFPCHS/Pages/CottageFoods.aspx",
+      "must_contain": ["cottage", "This page was last updated"],
+      "min_chars": 1000,
+      "gold_file": null,
+      "baseline": { "node_fetch_bot": "200 1784ch", "node_fetch_chrome": "200 1784ch" },
+      "note": "Readable but stale (last updated 11/19/2025; MD HB 535 changed the cap effective 2026-10-01). Not a retrieval failure."
+    },
+    {
+      "id": "fl-statute",
+      "class": "control",
+      "url": "https://www.flsenate.gov/Laws/Statutes/2025/500.80",
+      "must_contain": ["Cottage food operations", "250,000"],
+      "min_chars": 4000,
+      "gold_file": null,
+      "baseline": { "node_fetch_bot": "200 6762ch", "node_fetch_chrome": "200 6762ch" }
+    },
+    {
+      "id": "tx-agency",
+      "class": "control",
+      "url": "https://www.dshs.texas.gov/foodestablishments/cfpo",
+      "must_contain": ["Texas Cottage Food Production", "Before the operator accepts payment"],
+      "min_chars": 8000,
+      "gold_file": null,
+      "baseline": { "node_fetch_bot": "200 17826ch", "node_fetch_chrome": "200 17826ch" }
+    },
+    {
+      "id": "mi-statute",
+      "class": "ua-gated",
+      "url": "https://www.legislature.mi.gov/Laws/MCL?objectName=mcl-289-1105",
+      "must_contain": ["\"Cottage food operation\" means a person who produces or packages cottage food products only in a kitchen of that person's primary domestic residence within this state"],
+      "min_chars": 6000,
+      "gold_file": null,
+      "baseline": { "node_fetch_bot": "403 181ch", "node_fetch_chrome": "200 12770ch" }
+    },
+    {
+      "id": "ca-agency",
+      "class": "client-tls",
+      "url": "https://www.cdph.ca.gov/Programs/CEH/DFDCS/Pages/FDBPrograms/FoodSafetyProgram/AddingFoodApprovedCottageFoodList.aspx",
+      "must_contain": ["cottage"],
+      "min_chars": 2000,
+      "gold_file": null,
+      "baseline": { "node_fetch_bot": "ERR UNABLE_TO_VERIFY_LEAF_SIGNATURE", "node_fetch_chrome": "ERR UNABLE_TO_VERIFY_LEAF_SIGNATURE", "curl_chrome": "200 436196B (13 'cottage' mentions in HTML)" }
+    },
+    {
+      "id": "tx-statute",
+      "class": "script-rendered",
+      "url": "https://statutes.capitol.texas.gov/Docs/HS/htm/HS.437.htm",
+      "must_contain": ["cottage"],
+      "min_chars": 4000,
+      "gold_file": null,
+      "baseline": { "node_fetch_bot": "200 1352ch, no statute text", "node_fetch_chrome": "200 1352ch, no statute text" },
+      "note": "Set gold_file from the Founder's pasted text (Picket Plan 1, Task 8 Step 8)."
+    },
+    {
+      "id": "ca-statute",
+      "class": "challenge",
+      "url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=HSC&sectionNum=114365",
+      "must_contain": ["cottage"],
+      "min_chars": 1000,
+      "gold_file": null,
+      "baseline": { "node_fetch_bot": "403 Cloudflare challenge", "node_fetch_chrome": "403 Cloudflare challenge", "curl_chrome": "403 5974B" },
+      "note": "Set gold_file from the Founder's pasted text (Picket Plan 1, Task 8 Step 8)."
+    },
+    {
+      "id": "mi-agency",
+      "class": "challenge",
+      "url": "https://www.michigan.gov/mdard/food-dairy/michigan-cottage-food-information",
+      "must_contain": ["cottage"],
+      "min_chars": 2000,
+      "gold_file": null,
+      "baseline": { "node_fetch_bot": "403 challenge", "node_fetch_chrome": "timeout 20s", "curl_chrome": "timeout 25s" }
+    }
+  ],
+  "search": [
+    {
+      "id": "ca-labels",
+      "query": "California cottage food label requirements Class A Class B",
+      "expected_hosts": ["leginfo.legislature.ca.gov", "www.cdph.ca.gov"],
+      "note": "A California county environmental-health .gov page also counts."
+    },
+    {
+      "id": "md-cap",
+      "query": "Maryland cottage food business annual sales limit",
+      "expected_hosts": ["mgaleg.maryland.gov", "health.maryland.gov"]
+    },
+    {
+      "id": "tx-online",
+      "query": "Texas cottage food internet sales labeling requirements",
+      "expected_hosts": ["www.dshs.texas.gov", "statutes.capitol.texas.gov"]
+    },
+    {
+      "id": "mi-law",
+      "query": "Michigan cottage food law",
+      "expected_hosts": ["www.michigan.gov", "www.legislature.mi.gov"]
+    }
+  ]
+}
