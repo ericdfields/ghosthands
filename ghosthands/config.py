@@ -13,27 +13,6 @@ def _load_key():
                 return m.group(1).strip().strip('"').strip("'")
     return None
 
-def _load_vnc_current():
-    """VNC connection info written by bin/tart-vm-up. The tart experimental VNC
-    endpoint (port + password) changes on every tart restart, so the helper
-    records the current values here; GH_VNC_* env vars still override."""
-    d = {}
-    p = os.path.expanduser("~/.config/ghosthands/tart-vnc-current.env")
-    try:
-        for line in open(p):
-            ls = line.lstrip()
-            if ls.startswith("#") or not ls.strip():
-                continue
-            m = re.match(r"(?:export\s+)?(VNC_HOST|VNC_PORT|VNC_PASSWORD|VNC_PASSWORD_FILE)\s*=\s*(.+)", ls)
-            if m:
-                d[m.group(1)] = m.group(2).strip().strip('"').strip("'")
-    except OSError:
-        pass
-    return d
-
-_VNC = _load_vnc_current()
-
-
 class Config:
     api_key        = _load_key()
     base_url       = os.environ.get("GH_BASE_URL", "https://openrouter.ai/api/v1")
@@ -57,18 +36,48 @@ class Config:
     # After an action the planner re-reads the table (0.1 s each) until the page changes or this
     # many seconds pass. Legacy sites fetch a tab's content over the network; give them time.
     jev_settle_s   = float(os.environ.get("GH_JEV_SETTLE_S", "6.0"))
+    # Verified DONE: a DONE from Jev is checked by the small text model against the playbook's
+    # "DONE when ..." clause before the run stops; with such a clause the check also runs after
+    # every action so the run stops as soon as the condition shows. At most one check per step.
+    jev_verify_done = os.environ.get("GH_JEV_VERIFY_DONE", "1").strip().lower() not in ("0", "false", "no", "off", "")
+    # Scroll guard: after this many SCROLL decisions in a row (or one scroll that changed nothing)
+    # the next decision is not offered SCROLL. 0 turns the guard off.
+    jev_max_scrolls = int(os.environ.get("GH_JEV_MAX_SCROLLS", "3"))
+    # Wheel notches per Jev scroll. Travel grows faster than linearly with notches (measured on
+    # a Mac: 2 -> ~375 px, 3 -> ~865 px, 5 -> ~2000 px); 3 keeps a scroll under one viewport, so
+    # no row passes between two reads of the table.
+    jev_scroll_notches = int(os.environ.get("GH_JEV_SCROLL_NOTCHES", "3"))
+    # Dead-click guard: a CLICK that leaves the page unchanged (same table, URL and title once
+    # the settle time passes) marks that control dead for the rest of the run; it is dropped from
+    # the table Jev picks from, and after two dead clicks in a row the next step scrolls instead.
+    jev_dead_click_guard = os.environ.get("GH_JEV_DEAD_CLICK_GUARD", "1").strip().lower() not in ("0", "false", "no", "off", "")
+    # Loading wait: after a CLICK or Enter, a new loading signal (a disabled submit, aria-busy, a
+    # control reading "Loading..." / "Reading it...") is polled, without Jev decisions, until it
+    # clears or this many seconds pass. 0 turns it off.
+    jev_loading_wait_s = float(os.environ.get("GH_JEV_LOADING_WAIT_S", "45"))
+    # Multi-step tasks. Subgoals: the playbook is split into ordered steps (no model call; it
+    # parses sentences and "then"); Jev is told the current step and a short trail of the pages
+    # already visited, and the per-step check (the same single small-model call as the DONE
+    # check) also says when the current step is complete, which advances it. Only a playbook
+    # with 2 or more steps turns this on. 0 turns it off.
+    jev_subgoals = os.environ.get("GH_JEV_SUBGOALS", "1").strip().lower() not in ("0", "false", "no", "off", "")
+    # Back-navigation recovery (multi-step playbooks only): after this many decisions on a page
+    # other than the one the current step started on, without the step completing, or when Jev
+    # asks for a human there, press Back and mark the link that led there as a wrong turn.
+    # 0 turns it off.
+    jev_backtrack_after = int(os.environ.get("GH_JEV_BACKTRACK_AFTER", "4"))
+    # How Back is done: "url" (default) points the tab at the last good page's URL, the way the
+    # navigate action does; a chord such as "cmd+left" presses it instead (a focused text field
+    # eats that chord, and the Pico keymap has no "[").
+    jev_back = os.environ.get("GH_JEV_BACK", "url")
     frame          = os.environ.get("GH_FRAME", "/tmp/gh_frame.jpg")
     trigger        = os.environ.get("GH_TRIGGER", "/tmp/gh_capture_now")
     pico_port      = os.environ.get("GH_PICO_PORT", "/dev/cu.usbmodem1101")
-    hands_backend  = os.environ.get("GH_HANDS", "cliclick")  # pico | dryrun | cliclick | vnc
+    hands_backend  = os.environ.get("GH_HANDS", "pico")  # pico | dryrun | cliclick
+    # Where the task runs. "mac" = this Mac's screen (screenfeed eyes + GH_HANDS hands).
+    # "terminal-mac" = a terminal-mac guest VM: eyes and hands both go through its CLI.
+    target         = os.environ.get("GH_TARGET", "mac")
+    tmac_vm        = os.environ.get("GH_TMAC_VM", "default")
+    tmac_bin       = os.environ.get("GH_TMAC_BIN")          # default: terminal-mac on PATH, then ~/.local/bin
+    tmac_timeout   = int(os.environ.get("GH_TMAC_TIMEOUT", "20"))  # seconds per guest action
     runs_dir       = os.environ.get("GH_RUNS_DIR", os.path.expanduser("~/gh-runs"))
-    # VNC backend (GH_HANDS=vnc): drive a Tart macOS VM's GUI over RFB with zero
-    # host-screen interaction. bin/tart-vm-up writes the current endpoint to
-    # ~/.config/ghosthands/tart-vnc-current.env (the tart experimental VNC port
-    # and password change on every tart restart); GH_VNC_* env vars override.
-    vnc_host         = os.environ.get("GH_VNC_HOST", _VNC.get("VNC_HOST", ""))
-    vnc_port         = int(os.environ.get("GH_VNC_PORT", _VNC.get("VNC_PORT", "5900")))
-    vnc_password     = os.environ.get("GH_VNC_PASSWORD", _VNC.get("VNC_PASSWORD"))
-    vnc_password_file = os.environ.get("GH_VNC_PASSWORD_FILE",
-                                       _VNC.get("VNC_PASSWORD_FILE",
-                                                os.path.expanduser("~/.config/ghosthands/tart-vnc.env")))

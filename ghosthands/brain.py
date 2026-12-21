@@ -4,8 +4,12 @@ OpenAI-compatible endpoint works; defaults are cheap models on OpenRouter."""
 import json, base64, re, time, urllib.request
 from .config import Config
 
-def _chat(model, messages, max_tokens=400, temperature=0.0):
+def _chat(model, messages, max_tokens=400, temperature=0.0, extra=None, usage_out=None):
+    """One chat completion. `extra` merges into the request body (e.g. a reasoning cap);
+    `usage_out`, a list, receives the response's usage dict when given."""
     body = {"model": model, "temperature": temperature, "max_tokens": max_tokens, "messages": messages}
+    if extra:
+        body.update(extra)
     last = "no response"
     for attempt in range(4):
         try:
@@ -15,6 +19,8 @@ def _chat(model, messages, max_tokens=400, temperature=0.0):
                          "HTTP-Referer": "https://github.com/affirmi/ghosthands", "X-Title": "ghosthands"})
             r = json.load(urllib.request.urlopen(req, timeout=120))
             c = (((r.get("choices") or [{}])[0]).get("message") or {}).get("content")
+            if usage_out is not None and isinstance(r.get("usage"), dict):
+                usage_out.append(r["usage"])
             if c and c.strip():
                 return c
             last = "empty content %r" % c
@@ -74,6 +80,10 @@ Rules:
 - Choose 'done' only when the whole GOAL is achieved and visible on screen.
 """
 
+# A reasoning planner (GLM-5.3-flash is one) can spend the whole token budget thinking and return
+# empty content; cap the effort so the JSON answer always fits.
+_PLANNER_EXTRA = {"reasoning": {"effort": "low"}}
+
 class Planner:
     def __init__(self, model=None):
         self.model = model or Config.planner_model
@@ -85,18 +95,18 @@ class Planner:
                 ("\n\nThe screenshot is %dx%d px. Decide the SINGLE next action as JSON." % (w, h)))
         msgs = [{"role": "system", "content": PLANNER_SYSTEM},
                 {"role": "user", "content": [{"type": "text", "text": text}, _img(frame_path)]}]
-        # Reasoning models sometimes truncate the JSON (reasoning tokens eat the
-        # budget) or emit prose around it; retry a few times instead of failing.
-        last_err = None
-        for attempt in range(3):
-            raw = _chat(self.model, msgs, max_tokens=1200,
-                        temperature=0.15 * attempt)
-            try:
-                return _parse_json(raw), raw
-            except Exception as e:
-                last_err = e
-        raise RuntimeError("planner returned unparseable JSON after retries: %s; last raw: %.200r"
-                           % (last_err, raw))
+        raw = _chat(self.model, msgs, max_tokens=500, extra=_PLANNER_EXTRA)
+        try:
+            plan = _parse_json(raw)
+        except ValueError:
+            # A cut-off or chatty reply: ask once more with a firmer reminder before giving up.
+            msgs.append({"role": "assistant", "content": raw})
+            msgs.append({"role": "user", "content": "That was not one complete JSON object. Reply with ONLY the JSON object for the single next action, short observation and reasoning."})
+            raw = _chat(self.model, msgs, max_tokens=500, extra=_PLANNER_EXTRA)
+            plan = _parse_json(raw)
+        if "keys" not in plan and isinstance(plan.get("key"), str):
+            plan["keys"] = plan["key"]          # a common slip: "key" for "keys"
+        return plan, raw
 
 class Grounder:
     def __init__(self, model=None):

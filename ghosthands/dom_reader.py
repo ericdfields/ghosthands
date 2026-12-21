@@ -48,20 +48,6 @@ SNAPSHOT_JS = r"""(() => {
     if (!n) { const im = el.querySelector('img[alt]'); if (im) n = txt(im.alt); }
     if (!n && el.tagName === 'INPUT' && /^(submit|button|image)$/i.test(el.type || '')) n = txt(el.value);
     if (!n) n = txt(el.innerText || el.textContent);
-    // Disambiguate generic "Add to Cart" buttons with the product name from
-    // the enclosing product card link (Picket theme: button.product-card__quick-add
-    // inside a.product-card__link whose text is "Name $price Add to Cart").
-    if (/^add to cart$/i.test(n)) {
-      // NB: start from parentElement -- the button itself matches [class*="product-card"]
-      const card = el.parentElement && (el.parentElement.closest('a.product-card__link') ||
-                                        el.parentElement.closest('[class*="product-card"]'));
-      if (card) {
-        let ct = txt(card.innerText).replace(/add to cart/gi, '').trim();
-        const m = ct.match(/^(.*?)\s*\$[\d,.]+/);
-        if (m) n = 'Add to Cart: ' + m[1].trim();
-        else if (ct) n = 'Add to Cart: ' + ct.slice(0, 40);
-      }
-    }
     return n.slice(0, 80);
   };
   const role = el => {
@@ -116,7 +102,22 @@ SNAPSHOT_JS = r"""(() => {
     }
     out.push(item);
   };
-  document.querySelectorAll(SEL).forEach(el => { const r = vis(el); if (r) push(el, r); });
+  // Controls above or below the viewport, by document position: a step that names one can scroll
+  // straight to it instead of guessing. Not part of the element table.
+  const off = [];
+  document.querySelectorAll(SEL).forEach(el => {
+    const r = vis(el);
+    if (r) { push(el, r); return; }
+    if (off.length >= 150 || el.disabled) return;
+    const b = el.getBoundingClientRect();
+    if (b.width <= 2 || b.height <= 2) return;
+    const cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+    if (cx < 0 || cx > vw || (cy >= 0 && cy <= vh)) return;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity <= 0) return;
+    const label = name(el);
+    if (label) off.push({label, role: role(el), y: Math.round(cy + window.scrollY)});
+  });
   // Legacy sites (Angular Material lists, table rows with handlers) make plain divs/rows
   // clickable with no role, href or onclick. The only tell is the pointer cursor. Take the
   // outermost such element that is not inside a control we already have and has short text.
@@ -134,28 +135,49 @@ SNAPSHOT_JS = r"""(() => {
   }
   out.sort((a, b) => a.y - b.y || a.x - b.x);
   out.length = Math.min(out.length, 80);
-  // Payment iframes (Stripe Elements / PaymentElement) are cross-origin: their
-  // inner fields are invisible to the DOM, but the iframe rect itself is a
-  // real click target. Clicking it focuses the first field (card number) and
-  // keystrokes go there, so expose each visible iframe as a frame element.
-  document.querySelectorAll('iframe').forEach(el => {
-    const r = vis(el);
-    if (!r || r.height > 620) return;
-    const label = txt(el.getAttribute('title')) || txt(el.getAttribute('name')) ||
-                  txt(el.getAttribute('id')) || txt(el.getAttribute('aria-label')) ||
-                  'payment frame';
-    if (seen.some(s => Math.abs(s[0] - r.top) < 2 && Math.abs(s[1] - r.left) < 2)) return;
-    seen.push([r.top, r.left]); taken.push(el);
-    out.push({label: label, role: 'frame', value: '',
-      x: Math.round(r.left), y: Math.round(r.top),
-      w: Math.round(r.width), h: Math.round(r.height)});
+  // Loading signals. Disabled controls never enter the table above, so a submit button that
+  // turns into "Reading it..." while a request runs would simply vanish; list such signals here
+  // so the planner can wait for them to clear instead of deciding on a half-loaded page.
+  const LOADING = /(loading|reading|please wait|processing|submitting|\.\.\.\s*$|\u2026\s*$)/i;
+  const busy = [];
+  const addBusy = (el, why, label) => {
+    if (busy.length >= 12) return;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 2 || r.height <= 2) return;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return;
+    busy.push({label: (label || '').slice(0, 80), why,
+      x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height)});
+  };
+  document.querySelectorAll('[aria-busy="true"],[role=progressbar],progress').forEach(el =>
+    addBusy(el, 'busy', txt(el.getAttribute('aria-label') || el.innerText || el.textContent)));
+  document.querySelectorAll('button,input[type=submit],input[type=button],[role=button],a[href],[role=status],[aria-live]').forEach(el => {
+    const t = txt(el.tagName === 'INPUT' ? el.value : (el.innerText || el.textContent));
+    const dis = el.disabled || el.getAttribute('aria-disabled') === 'true';
+    if (t && t.length <= 80 && LOADING.test(t)) addBusy(el, dis ? 'disabled, loading text' : 'loading text', t);
+    else if (dis && (el.type || '').toLowerCase() === 'submit') addBusy(el, 'disabled submit', t);
   });
-  out.sort((a, b) => a.y - b.y || a.x - b.x);
-  out.length = Math.min(out.length, 80);
+  // Text inside the viewport: the top of the page is not what is on screen after a scroll, and
+  // a DONE check that only sees the top can never find an answer further down.
+  const vt = [];
+  if (document.body) {
+    const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let n, len = 0;
+    while ((n = tw.nextNode()) && len < 1500) {
+      const t = txt(n.textContent), pe = n.parentElement;
+      if (!t || !pe) continue;
+      const r = pe.getBoundingClientRect();
+      if (r.bottom <= 0 || r.top >= vh || r.width <= 0) continue;
+      const cs = getComputedStyle(pe);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      vt.push(t); len += t.length + 1;
+    }
+  }
   return JSON.stringify({
+    busy, vtext: vt.join(' ').slice(0, 1500), offscreen: off,
     title: document.title, url: location.href,
     text: txt(document.body ? document.body.innerText : '').slice(0, 1500),
-    viewport: {w: vw, h: vh, sx: window.screenX, sy: window.screenY,
+    viewport: {w: vw, h: vh, sx: window.screenX, sy: window.screenY, scrollY: Math.round(window.scrollY),
                ow: window.outerWidth, oh: window.outerHeight,
                sw: (screen && screen.width) || 0, sh: (screen && screen.height) || 0},
     elements: out
@@ -245,11 +267,6 @@ class Element:
             return ["SELECT"]
         if self.role in ("textbox", "combobox", "searchbox"):
             return ["TYPE_TEXT", "CLICK"]
-        if self.role == "frame":
-            # Cross-origin payment iframe (Stripe Elements): the inner fields are
-            # invisible, but clicking the frame focuses the first field and typing
-            # goes there (Stripe auto-advances between its fields).
-            return ["TYPE_TEXT", "CLICK"]
         return ["CLICK"]
 
 
@@ -257,9 +274,30 @@ class Screen:
     """A snapshot of the front Safari tab: metadata plus indexed elements."""
 
     def __init__(self, title: str, url: str, text: str, viewport: dict,
-                 elements: list[Element], screen: tuple[int, int]) -> None:
+                 elements: list[Element], screen: tuple[int, int],
+                 busy: Optional[list] = None, vtext: str = "",
+                 offscreen: Optional[list] = None) -> None:
         self.title, self.url, self.text = title, url, text
+        # Text inside the viewport (the page text above is the top of the document). Not part of
+        # the fingerprint; used by the DONE / step check.
+        self.vtext = vtext or ""
+        # Controls outside the viewport: [{label, role, y}] with y the document position of the
+        # center. Not part of the element table or the fingerprint.
+        self.offscreen: list = list(offscreen or [])
         self.viewport, self.elements, self.screen = viewport, elements, screen
+        # Loading signals on the page: [{label, why, x, y, w, h}] (a disabled submit, aria-busy,
+        # a control reading "Loading..."). Not part of the element table or the fingerprint.
+        self.busy: list = list(busy or [])
+
+    def busy_keys(self) -> set:
+        """The loading signals as comparable (label, why) pairs; positions move with a scroll."""
+        return {(str(b.get("label") or ""), str(b.get("why") or "")) for b in self.busy}
+
+    def without(self, drop: set) -> "Screen":
+        """A copy without the elements whose index is in `drop` (indices unchanged)."""
+        return Screen(self.title, self.url, self.text, self.viewport,
+                      [e for e in self.elements if e.index not in drop], self.screen, self.busy,
+                      self.vtext, self.offscreen)
 
     @classmethod
     def from_json(cls, data: dict, screen: tuple[int, int]) -> "Screen":
@@ -267,7 +305,8 @@ class Screen:
                        e.get("value", ""), e["x"], e["y"], e["w"], e["h"], e.get("options"))
                for i, e in enumerate(data.get("elements", []))]
         return cls(data.get("title", ""), data.get("url", ""), data.get("text", ""),
-                   data.get("viewport", {}), els, screen)
+                   data.get("viewport", {}), els, screen, data.get("busy"),
+                   data.get("vtext") or "", data.get("offscreen"))
 
     def by_index(self, idx: str) -> Element:
         for e in self.elements:
