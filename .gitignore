@@ -4,3 +4,6 @@ gh-runs/
 *.env
 .DS_Store
 scratchpad/
+
+# Compiled GhosthandsEyes.app bundle (build via scripts/build-eyes-app.sh)
+macos/build/
