@@ -17,6 +17,12 @@ def main():
     ap.add_argument("--max-steps", type=int, default=80)
     ap.add_argument("--hands", default=None, help="pico | dryrun | cliclick | vnc")
     ap.add_argument("--planner", default=None, help="vision (screenshot LLM) | jev (Safari element table + Jev decisions)")
+    ap.add_argument("--guest-hygiene", action="store_true",
+                    help="VNC backend: sweep restored guest desktop state (quit TextEdit, "
+                         "drop its autosaved document) before the run. See ghosthands.guest_hygiene.")
+    ap.add_argument("--no-settle", action="store_true",
+                    help="skip the settle gate (the wait after a click/navigation until the "
+                         "screen stops changing) -- only for debugging")
     a = ap.parse_args()
     if a.goal_file:
         goal, guide, max_steps = load_task(a.goal_file)
@@ -39,6 +45,14 @@ def main():
     else:
         planner = Planner()
     if backend == "vnc":
+        if a.guest_hygiene:
+            # Stale guest state (a restored unsaved document) makes some tasks
+            # unpassable no matter how good the model is: sweep first.
+            from ghosthands import guest_hygiene
+            swept = guest_hygiene.run(apply=True)
+            print("guest hygiene: %s (exit %s)" % (swept["target"], swept.get("returncode")))
+            if swept.get("stdout"):
+                print(swept["stdout"])
         # VNC run: eyes read the guest framebuffer over RFB and navigation drives
         # the guest's Safari -- the host screen is never touched.
         # One persistent RFB session for the whole run: tart's _VZVNCServer has
@@ -71,10 +85,11 @@ def main():
         if rfb is None:
             raise RuntimeError("could not establish VNC session after 3 attempts")
         agent = Agent(planner, Grounder(), VNCHands(rfb=rfb), eyes=VNCEyes(rfb=rfb),
-                      run_dir=a.run_dir,
+                      run_dir=a.run_dir, settle=(False if a.no_settle else None),
                       navigate_fn=lambda url: vnc_navigate(url, rfb=rfb))
     else:
-        agent = Agent(planner, Grounder(), make_hands(backend), run_dir=a.run_dir)
+        agent = Agent(planner, Grounder(), make_hands(backend), run_dir=a.run_dir,
+                      settle=(False if a.no_settle else None))
     print("planner=%s grounder=%s hands=%s run_dir=%s" % (
         Config.jev_model if planner_kind == "jev" else Config.planner_model,
         Config.grounder_model, backend, a.run_dir))
