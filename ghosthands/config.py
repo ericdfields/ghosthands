@@ -95,3 +95,16 @@ class Config:
     guest_ssh_user = os.environ.get("GH_GUEST_SSH_USER", "admin")
     guest_ssh_host = os.environ.get("GH_GUEST_SSH_HOST", "192.168.64.3")  # Tart's first guest IP
     runs_dir       = os.environ.get("GH_RUNS_DIR", os.path.expanduser("~/gh-runs"))
+    # Settle gate: after a click (or a navigation) the screen keeps changing while
+    # the app launches / the page paints. Typing into that window lands in whatever
+    # has focus at the time -- the "typed before TextEdit was ready" failure. So the
+    # agent waits until two consecutive frames are effectively identical (and at
+    # least settle_min_s has passed) before it lets the next step plan.
+    settle           = os.environ.get("GH_SETTLE", "1") not in ("0", "no", "false")
+    settle_max_s     = float(os.environ.get("GH_SETTLE_MAX_S", "6.0"))
+    settle_min_s     = float(os.environ.get("GH_SETTLE_MIN_S", "0.6"))
+    settle_interval  = float(os.environ.get("GH_SETTLE_INTERVAL", "0.35"))
+    settle_stable    = int(os.environ.get("GH_SETTLE_STABLE", "2"))
+    # Mean abs difference (0..255) on a 64x36 grey thumbnail below which two
+    # frames count as the same. A blinking text cursor stays under this.
+    settle_diff      = float(os.environ.get("GH_SETTLE_DIFF", "0.35"))
