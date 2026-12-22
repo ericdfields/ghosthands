@@ -24,6 +24,22 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VM="${TART_VM:-mac-gui}"
 AGENT="${TART_VM_AGENT:-com.ghosthands.tart.$VM}"
 PLIST="$HOME/Library/LaunchAgents/${AGENT}.plist"
+if [ ! -f "$PLIST" ] && [ -z "${TART_VM_AGENT:-}" ]; then
+  # No agent under our default label: take the one launchd plist that runs THIS VM.
+  # Labels are local (`com.brkd.tart.mac-gui` here); what matters is the tart invocation.
+  for cand in "$HOME"/Library/LaunchAgents/*.plist; do
+    [ -f "$cand" ] || continue
+    # ProgramArguments puts each argv item on its own line, so match the pieces:
+    # a tart binary AND this VM name as an exact <string> element.
+    if grep -q "/tart</string>" "$cand" 2>/dev/null &&
+       grep -q ">$VM</string>" "$cand" 2>/dev/null; then
+      PLIST="$cand"
+      AGENT="$(basename "$cand" .plist)"
+      echo "using launchd agent $AGENT (from $cand)"
+      break
+    fi
+  done
+fi
 LOG="${TART_VM_LOG:-$HOME/Library/Logs/tart-$VM.log}"
 CRED_DIR="$HOME/.config/ghosthands"
 CUR="$CRED_DIR/tart-vnc-current.env"
@@ -32,7 +48,7 @@ mkdir -p "$CRED_DIR"
 chmod 700 "$CRED_DIR"
 
 if [ ! -f "$PLIST" ]; then
-  echo "launchd agent not installed: $PLIST (see docs/tart-vm.md, or set TART_VM_AGENT)" >&2
+  echo "launchd agent not installed: no $HOME/Library/LaunchAgents/*.plist runs 'tart run $VM' (see docs/tart-vm.md, or set TART_VM_AGENT)" >&2
   exit 1
 fi
 if ! launchctl list 2>/dev/null | grep -q "$AGENT"; then
