@@ -19,6 +19,12 @@ def main():
     ap.add_argument("--planner", default=None, help="vision (screenshot LLM) | jev (Safari element table + Jev decisions)")
     ap.add_argument("--target", default=None, help="mac (this screen, default) | terminal-mac (a terminal-mac guest VM) | tart (a Tart VM over VNC, experimental)")
     ap.add_argument("--vm", default=None, help="terminal-mac VM name (default: default)")
+    ap.add_argument("--guest-hygiene", action="store_true",
+                    help="VNC backend: sweep restored guest desktop state (quit TextEdit, "
+                         "drop its autosaved document) before the run. See ghosthands.guest_hygiene.")
+    ap.add_argument("--no-settle", action="store_true",
+                    help="skip the settle gate (the wait after a click/navigation until the "
+                         "screen stops changing) -- only for debugging")
     a = ap.parse_args()
     if a.goal_file:
         goal, guide, max_steps = load_task(a.goal_file)
@@ -36,6 +42,14 @@ def main():
         eyes, hands = make_terminal_mac(a.vm)
         hands_name = "terminal-mac:%s" % hands.vm.name
     elif target == "tart":
+        if a.guest_hygiene:
+            # Stale guest state (a restored unsaved document) makes some tasks
+            # unpassable no matter how good the model is: sweep first.
+            from ghosthands import guest_hygiene
+            swept = guest_hygiene.run(apply=True)
+            print("guest hygiene: %s (exit %s)" % (swept["target"], swept.get("returncode")))
+            if swept.get("stdout"):
+                print(swept["stdout"])
         from ghosthands.vnc import make_tart
         eyes, hands = make_tart()  # one RFB session for the whole run
         hands_name = "tart:%s" % hands.ping()
