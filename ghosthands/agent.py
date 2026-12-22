@@ -10,7 +10,7 @@ def safari_navigate(url):
 
 class Agent:
     def __init__(self, planner, grounder, hands, eyes=None, run_dir=None,
-                 browser_nav=True, navigate_fn=None):
+                 browser_nav=True, navigate_fn=None, settle=None, settle_eyes=None):
         self.planner = planner
         self.grounder = grounder
         self.hands = hands
@@ -19,6 +19,11 @@ class Agent:
         # navigate_fn(url): how the "navigate" action opens a URL. Defaults to the
         # host's Safari via osascript; the VNC backend passes vnc_navigate instead.
         self.navigate_fn = navigate_fn or safari_navigate
+        # Settle gate (see Config.settle*). settle_eyes lets a caller supply a
+        # cheaper/proxied frame source; it defaults to the agent's own eyes.
+        self.settle = Config.settle if settle is None else bool(settle)
+        self.settle_eyes = settle_eyes or self.eyes
+        self._settle_disabled = False
         self.run_dir = run_dir or os.path.join(Config.runs_dir, "run")
         os.makedirs(self.run_dir, exist_ok=True)
         self.log_path = os.path.join(self.run_dir, "log.jsonl")
@@ -106,6 +111,54 @@ class Agent:
         self._log("ground", "%s -> %d,%d (%.3f,%.3f)" % (desc[:50], x, y, frac[0], frac[1]))
         return frac
 
+    def _thumb(self):
+        """64x36 grey thumbnail of the current screen, as bytes (no numpy)."""
+        from PIL import Image
+        return Image.open(self.settle_eyes.capture()).convert("L").resize((64, 36)).tobytes()
+
+    @staticmethod
+    def _diff(a, b):
+        return sum(abs(x - y) for x, y in zip(a, b)) / float(len(a))
+
+    def _wait_settled(self, why="action", max_s=None, min_s=None):
+        """Wait until the screen stops changing: two consecutive frames within
+        Config.settle_diff of each other, and at least min_s elapsed.
+
+        This is what stops the loop from typing into an app that is still
+        launching (the planner sees a frame from mid-launch, decides "the app is
+        open", types, and the keystrokes go to the old app or vanish).
+        Returns True if the screen settled, False on timeout or if frames are
+        unavailable (in which case the gate disables itself for this run).
+        """
+        if not self.settle or self._settle_disabled:
+            return False
+        max_s = Config.settle_max_s if max_s is None else max_s
+        min_s = Config.settle_min_s if min_s is None else min_s
+        t0 = time.time()
+        prev = None
+        stable = 0
+        samples = 0
+        settled = False
+        while time.time() - t0 < max_s:
+            time.sleep(Config.settle_interval)
+            try:
+                cur = self._thumb()
+            except Exception as e:  # no screenfeed / eyes gone: do not block the run
+                self._log("settle_off", "no frames for settle gate: %s" % e)
+                self._settle_disabled = True
+                return False
+            samples += 1
+            if prev is not None:
+                d = self._diff(prev, cur)
+                stable = stable + 1 if d <= Config.settle_diff else 0
+                if stable >= Config.settle_stable and (time.time() - t0) >= min_s:
+                    settled = True
+                    break
+            prev = cur
+        self._log("settle", "%s: %s in %.2fs (%d frames)" % (
+            why, "settled" if settled else "timeout", time.time() - t0, samples))
+        return settled
+
     def _execute(self, plan, dims, frame):
         w, h = dims
         a = plan.get("action", "")
@@ -116,6 +169,9 @@ class Agent:
             self.hands.click()
             if a == "double_click":
                 time.sleep(0.09); self.hands.click()
+            # A click can launch an app or start a navigation: let the screen finish
+            # changing before the next step plans, so it plans against a real window.
+            self._wait_settled("after %s" % a)
         elif a == "type":
             if plan.get("point") and not plan.get("no_focus_click"):
                 # Jev planner: the field is already located; focus it, clear it, then type.
@@ -154,6 +210,7 @@ class Agent:
         elif a == "navigate":
             if self.browser_nav:
                 self.navigate_fn(plan.get("url", "")); time.sleep(2.2)
+                self._wait_settled("after navigate", max_s=10.0, min_s=1.5)
             else:
                 raise RuntimeError("navigate disabled")
         elif a == "wait":

@@ -185,3 +185,19 @@ After enabling `serve-on`, add this row to `~/.gemini/rules/mac-studio-services.
 ### Socket missing or permission denied
 - Check `~/.config/ghosthands/eyes.sock` exists with mode `0600` and is owned by `ericbrookfield`.
 - Confirm `com.brkd.ghosthands-eyes` is running in the `Aqua` session (`./scripts/kvm-ctl.sh status` and `tail -n 50 ~/Library/Logs/ghosthands-eyes.log`).
+
+### A run types into an app that is still launching, or into yesterday's document
+- Symptom: the planner sees a frame from mid-launch, decides "the app is open", types, and the
+  keystrokes go to the old app, to nothing, or into a **restored** unsaved document (TextEdit
+  reopens `Untitled — Edited` with the previous content). Verification then never passes and the
+  loop repeats the same word.
+- Sweep the guest, then rerun:
+  ```bash
+  scripts/guest-hygiene.sh --apply
+  python3 run.py --hands vnc --guest-hygiene --goal "..." --max-steps 10
+  ```
+- Check the run log for `settle` events: `grep '"settle"' ~/gh-runs/<run>/log.jsonl`. A run with no
+  `settle` lines was started with `--no-settle` or `GH_SETTLE=0`; with them, each click waited until
+  the screen stopped changing before the next plan.
+- See `docs/tart-vm.md` → *Guest desktop hygiene* for why the sweep exists and why it uses
+  `pkill` rather than `osascript … quit` (the save sheet blocks forever).
