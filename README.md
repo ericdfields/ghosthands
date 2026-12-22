@@ -320,6 +320,12 @@ one sitting.
 Every step is logged to `~/gh-runs/<run>/log.jsonl` with a screenshot per step. The brain pauses
 at **money checkpoints** (see Safety) so a human can eyeball an irreversible click.
 
+After a click or a navigation the agent **waits for the screen to stop changing** before the next
+step plans (two consecutive frames within `Config.settle_diff`). This is what stops it from typing
+into an app that is still launching: a frame captured mid-launch looks like "the app is open", but
+the keystrokes land in whatever has focus. Each wait is logged as a `settle` event, and
+`GH_SETTLE=0` (or `run.py --no-settle`) turns it off for debugging.
+
 ## Scroll
 
 The Pico sends wheel input as many small 1-unit reports on a lightly-jittered ease-in/ease-out

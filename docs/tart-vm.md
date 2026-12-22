@@ -134,6 +134,37 @@ installer or consent prompt is in front, the run's clicks land on it instead of 
   SSH, then reboot the guest (a reboot loses in-guest app state), (3) as a last resort, deny or
   uninstall and reboot.
 
+**Restored documents are the other trap** (measured 2026-12-21). macOS autosaves
+an *unsaved* TextEdit window, so every launch of TextEdit reopens `Untitled —
+Edited` **with yesterday's text still in it**. A "open TextEdit and type hello"
+run then appends to that content, verification never passes, and the loop types
+the word again. The guest's autosave file held
+`BBBhellohellohellohellohellohello` — the run's `hello` had been tacked onto stale
+text, and the leading `BBB` predated the run entirely. Nothing in the repo's
+`type()` path can emit a `B` (it sends plain keysyms), so no model or keyboard fix
+addresses this: **sweep the guest first**.
+
+```bash
+scripts/guest-hygiene.sh             # dry run: prints the sweep
+scripts/guest-hygiene.sh --apply     # stop doc apps, drop their autosaves, close Safari windows
+python3 run.py --hands vnc --guest-hygiene ...   # same sweep, before the run
+```
+
+The sweep signals the app (`pkill -x TextEdit`) instead of `osascript … quit`,
+because quit on a document with unsaved changes raises a "Save changes?" sheet
+that blocks forever (observed as a 90 s ssh timeout with the guest still holding
+the document). Deleting the autosave file is what makes the next launch open a
+clean document; apps are stopped first so they cannot re-save it.
+
+**The settle gate** covers the second half of that failure — typing into an app
+that is still launching. After every click (and every navigation) the agent waits
+until two consecutive frames are effectively identical before the next step plans
+(`Config.settle*`, `GH_SETTLE=0` to disable, `run.py --no-settle` for debugging).
+It logs a `settle` event per action, so a run's log shows whether it waited. With
+the default OpenRouter planner this is belt-and-braces — `z-ai/glm-5.3-flash`
+chose `wait` on its own when it saw a mid-launch frame — but a weaker local model
+did not, and typed into the void.
+
 ## Known quirks
 
 - **Command key**: Tart's `_VZVNCServer` does not map X11 keysyms the way macOS Screen Sharing
